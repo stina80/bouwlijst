@@ -1,0 +1,41 @@
+// Functional state test without external dependencies or a browser; node tests/parades-state.cjs.
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+
+const listeners={};
+const root={hidden:true,innerHTML:'',addEventListener:(event,fn)=>listeners[event]=fn,querySelectorAll:()=>[],querySelector:()=>null};
+const shortcut={hidden:true,textContent:'',classList:{toggle(){}}};
+const tasksTitle={hidden:true};
+const document={activeElement:null,querySelector:id=>({'#parades':root,'#parade-link':shortcut,'#parade-tasks-title':tasksTitle})[id]};
+const window={};
+const context=vm.createContext({document,window});
+vm.runInContext(fs.readFileSync(path.join(__dirname,'../parades.js'),'utf8'),context);
+const moduleApi=window.BouwParades;
+const roster=[{id:'owner',name:'Eigenaar',role:'owner'},{id:'viewer',name:'Kijker',role:'viewer'}];
+let me=roster[0],rows=[],fail=false,config={id:1,email:null,last_checked_at:null,last_sent_at:null,last_error:null};
+const notices=[];
+const client={from(table){let filter,patch,upsert;const q={select(){return q},eq(k,v){filter=[k,v];return q},order(){return q},async range(start,end){return {data:rows.filter(r=>!filter||r[filter[0]]===filter[1]).slice(start,end+1),error:null}},upsert(v){upsert=v;return q},update(v){patch=v;return q},async single(){if (fail&&(patch||upsert))return {error:true};if(table==='parade_reminder_config'){if(patch)Object.assign(config,patch);return {data:{...config}}}if(upsert){rows=rows.filter(r=>r.member_id!==upsert.member_id||r.parade_id!==upsert.parade_id).concat(upsert);return {data:upsert}}return {error:true}}};return q}};
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+const sync=()=>moduleApi.sync({available:true,visible:true});
+const click=(id,v)=>listeners.click({target:{closest:()=>({dataset:{parade:id,answer:String(v)},hasAttribute:()=>false})}});
+(async()=>{
+  moduleApi.configure({client,getMe:()=>me,getMembers:()=>roster,isAdmin:()=>me.role==='owner'||me.perms?.includes('admin'),notify:m=>notices.push(m)});sync();await flush();
+  assert.match(root.innerHTML,/0\/5 ingevuld/); assert.match(shortcut.textContent,/5 open/);
+  await click('t-ven',false); assert.match(root.innerHTML,/1\/5 ingevuld/);assert.equal(rows[0].attending,false);
+  fail=true;await click('velden',true);assert.match(root.innerHTML,/1\/5 ingevuld/);assert.match(notices.at(-1),/niet opgeslagen/);
+  fail=false;for(const id of ['velden','blerick','venlo','someren'])await click(id,true);
+  assert.match(root.innerHTML,/Alle 5 optochten ingevuld/);assert.match(root.innerHTML,/1 van 2/);
+  roster.push({id:'new',name:'Nieuw lid',role:'viewer'});sync();
+  const newRow=root.innerHTML.match(/<tr><th scope="row">Nieuw lid<\/th>(.*?)<\/tr>/)[1];
+  assert.equal((newRow.match(/unanswered/g)||[]).length,5);assert.match(newRow,/0\/5/);assert.match(root.innerHTML,/1 van 3/);
+  listeners.input({target:{id:'parade-email',value:'planning@example.org'}});
+  await listeners.submit({target:{id:'parade-mail'},preventDefault(){}});
+  assert.equal(config.email,'planning@example.org');
+  await click('t-ven',true);assert.match(root.innerHTML,/Alle 5 optochten ingevuld/);
+  me=roster[1];sync();await flush();assert.match(root.innerHTML,/0\/5 ingevuld/);assert.doesNotMatch(root.innerHTML,/parade-admin/);
+  await click('someren',false);assert.match(root.innerHTML,/1\/5 ingevuld/);assert.equal(rows.find(r=>r.member_id==='viewer').attending,false);
+  me={...roster[1],perms:['admin']};sync();await flush();assert.match(root.innerHTML,/parade-admin/);
+  console.log('PASS: explicit false counts as response; missing detected; new user automatically open; failed writes retain state; personal changes; viewer can respond; owner-only settings');
+})().catch(e=>{console.error(e);process.exitCode=1});
