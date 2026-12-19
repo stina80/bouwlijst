@@ -99,13 +99,22 @@ ul.tasks{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
 .task .tb{flex:1 1 220px;min-width:0;display:block;text-align:left;background:transparent;border:0;padding:8px 0;color:inherit;font:inherit;cursor:pointer;border-radius:8px}
 .task .tb:hover .tx{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
 .ic{display:inline-flex;align-items:center;gap:2px;white-space:nowrap}.ic svg{width:14px;height:14px}
-.task input[type=checkbox]{appearance:none;-webkit-appearance:none;width:26px;height:26px;flex:none;border:2px solid var(--mut);border-radius:7px;display:grid;place-items:center;margin:0;background:transparent;cursor:pointer}
-.task input:checked{background:var(--teal);border-color:var(--teal)}
-.task input:checked::after{content:"";width:7px;height:13px;border:solid #fff;border-width:0 3px 3px 0;transform:translateY(-2px) rotate(45deg)}
-.task input:disabled{opacity:.5;cursor:default}
+.sb{width:30px;height:30px;flex:none;border:2px solid var(--mut);border-radius:50%;display:grid;place-items:center;margin:0 6px 0 0;padding:0;background:transparent;cursor:pointer;color:#fff}
+.sb svg{width:18px;height:18px}
+.sb.s-bezig{border-color:#2f6fb5;color:#2f6fb5;background:rgba(47,111,181,.12)}.sb.s-bezig svg{width:22px;height:22px}
+.sb.s-pend{border-color:var(--gold);background:var(--gold)}
+.sb.s-done{border-color:var(--teal);background:var(--teal)}
+.sb:disabled{opacity:.55;cursor:default}.sb.s-pend:disabled,.sb.s-done:disabled{opacity:1}
+.sb:not(:disabled):hover{box-shadow:0 0 0 4px rgba(14,107,112,.15)}
 .task.done .tx{text-decoration:line-through;color:var(--mut)}
-.task.pend input{border-color:var(--gold);background:rgba(242,155,31,.18)}
-.task.pend input:checked{background:var(--gold);border-color:var(--gold)}
+.bz{font-weight:600;color:#2f6fb5}
+.stp{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px;margin-right:4px;background:var(--line);color:var(--ink)}
+.stp.s-bezig{background:rgba(47,111,181,.15);color:#2f6fb5}.stp.s-pend{background:rgba(242,155,31,.2);color:light-dark(#9a5700,#f6b24f)}.stp.s-done{background:var(--teal);color:#fff}
+#sfl{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--mut)}
+#sf{min-height:38px;font-size:15px;padding:4px 8px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink)}
+#sf.on{border-color:var(--teal);box-shadow:0 0 0 2px rgba(14,107,112,.2)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;font-size:13px;color:var(--mut);margin:4px 0 8px}
+.legend span{display:inline-flex;align-items:center;gap:5px}.legend .sb{width:18px;height:18px;border-width:2px;margin:0;cursor:default}.legend .sb svg{width:12px;height:12px}.legend .sb.s-bezig svg{width:14px;height:14px}
 .tx{display:block}.meta{display:block;font-size:13px;color:var(--mut);margin-top:1px}
 .wait{font-weight:600;color:light-dark(#9a5700,#f6b24f)}
 .tail{display:flex;align-items:center;gap:4px;margin-left:auto}
@@ -274,6 +283,7 @@ form.madd select{min-height:46px;font-size:16px;padding:8px;border:1px solid var
     <div class="prog"><span id="pcount">–</span><div class="bar"><i id="pbar"></i><b></b></div><span id="ppct"></span></div>
     <div class="tools2" id="tools2"></div>
     <div class="tools" id="tools"></div>
+    <p class="legend" aria-hidden="true"><span><i class="sb s-todo"></i>Te doen</span><span><i class="sb s-bezig" id="lg-b"></i>Bezig</span><span><i class="sb s-pend" id="lg-p"></i>Wacht op check</span><span><i class="sb s-done" id="lg-d"></i>Klaar</span><span>Tik op het rondje om verder te gaan.</span></p>
     <ul class="tasks" id="list"></ul>
     <form class="add" id="add" autocomplete="off" hidden>
       <input id="at" maxlength="200" placeholder="Nieuwe taak…" aria-label="Nieuwe taak">

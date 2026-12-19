@@ -11,6 +11,8 @@ const BUCKET = 'bouwlijst';
 const I_ED = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
 const I_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
 const I_NOTE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14v12l-6 6H5z"/><path d="M13 21v-6h6M8 8h8M8 12h5"/></svg>';
+const I_HALF = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M12 4.5a7.5 7.5 0 0 1 0 15z" fill="currentColor"/></svg>';
+const I_CHK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
 const I_CAM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
 
 /* ---------- staat ---------- */
@@ -33,6 +35,8 @@ const canMark = () => has('melden'), canChk = () => has('checken'), canEdit = ()
 const tagOf = t => Object.hasOwn(TAGS, t) ? TAGS[t] : {l: 'Overig', c: '#8a8a8a'};
 const nameOf = id => (members.find(m => m.id === id) || {}).name || '';
 const isPend = t => !t.done && Object.hasOwn(rev, t.id);
+const stOf = t => t.done ? 'done' : isPend(t) ? 'pend' : t.started_at ? 'bezig' : 'todo';
+const ST_L = {todo: 'Te doen', bezig: 'Bezig', pend: 'Wacht op check', done: 'Klaar'};
 const myReport = t => isPend(t) && me && rev[t.id].member_id === me.id;
 const canCheck = t => isPend(t) && canChk() && !myReport(t);
 let KIDS = {}, PARENT = {};
@@ -68,6 +72,7 @@ function showLb({html = '', title = '', text = '', buttons = []}) {
   $('#lb').hidden = false; bb.lastChild.focus();
 }
 const hideLb = () => { $('#lb').hidden = true };
+$('#lg-b').innerHTML = I_HALF; $('#lg-p').innerHTML = I_CHK; $('#lg-d').innerHTML = I_CHK;
 $('#lb').addEventListener('click', e => { if (e.target.id === 'lb') hideLb() });
 addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (!$('#lb').hidden) { hideLb(); return } $('#qrsheet').hidden = true; if (!$('#msgs').hidden) closeMsgs(); if (!$('#td').hidden) closeTask() });
 
@@ -190,7 +195,7 @@ function setupStatic() {
   const tg = Object.entries(TAGS);
   $('#trows').innerHTML = tg.map(([k, t]) => `<button class="row" type="button" data-tag="${esc(k)}"><span class="n d" style="background:${esc(t.c)}"></span><span class="nm">${esc(t.l)}</span><span class="ct" data-c>–</span><span class="bar"><i style="background:${esc(t.c)}"></i><b></b></span></button>`).join('');
   $('#tools').innerHTML = `<button class="tg" type="button" data-tag="">Alle soorten</button>` + tg.map(([k, t]) => `<button class="tg" type="button" data-tag="${esc(k)}"><i class="dot" style="background:${esc(t.c)}"></i>${esc(t.l)}</button>`).join('');
-  $('#tools2').innerHTML = `<button class="tg" type="button" id="mine" hidden><span>Mijn taken</span></button><label id="pfl" hidden>Taken van <select id="pf"></select></label><button class="tg" type="button" id="st"><i class="dot" style="background:var(--gold)"></i><span>Te checken</span></button><button class="tg hd" type="button" id="hd" aria-pressed="false">Verberg klaar</button>`;
+  $('#tools2').innerHTML = `<button class="tg" type="button" id="mine" hidden><span>Mijn taken</span></button><label id="pfl" hidden>Taken van <select id="pf"></select></label><label id="sfl">Status <select id="sf"></select></label><button class="tg hd" type="button" id="hd" aria-pressed="false">Verberg klaar</button>`;
   $('#ag').innerHTML = tg.map(([k, t]) => `<option value="${esc(k)}">${esc(t.l)}</option>`).join('');
   if (Object.hasOwn(TAGS, 'constructie')) $('#ag').value = 'constructie';
   $('#pf').addEventListener('change', e => { pf = e.target.value; try { localStorage.setItem('bouwlijst-pf', pf) } catch (err) {} render() });
@@ -235,10 +240,14 @@ function render() {
   $('#pth').outerHTML = thumb(f).replace('<span class="th', '<span id="pth" class="th');
   $('#pname').textContent = f.name; $('#pblurb').textContent = f.blurb || '';
   const mine = list(sel), [d, n, p] = cnt(mine);
-  $('#pcount').textContent = n ? `${d} van ${n} klaar` + (p ? `, ${p} te checken` : '') : 'Nog geen taken';
+  const nb = mine.filter(t => stOf(t) === 'bezig').length;
+  $('#pcount').textContent = n ? `${d} van ${n} klaar` + (nb ? `, ${nb} bezig` : '') + (p ? `, ${p} te checken` : '') : 'Nog geen taken';
   $('#ppct').textContent = n ? pct(d, n) + '%' : ''; setBar($('#pbar').parentNode, d, p, n);
   document.querySelectorAll('#tools .tg').forEach(b => { const k = b.dataset.tag; b.classList.toggle('on', k === tagF); b.hidden = k && k !== tagF && !mine.some(t => t.tag === k) });
-  const st = $('#st'); st.classList.toggle('on', !!stF); st.hidden = !p && !stF; st.querySelector('span').textContent = `Te checken (${p})`;
+  const sfs = $('#sf'), sc = k => mine.filter(t => stOf(t) === k).length;
+  const sfh = `<option value="">alles</option>` + ['todo', 'bezig', 'pend', 'done'].map(k => `<option value="${k}">${k === 'pend' ? 'Te checken' : ST_L[k]} (${sc(k)})</option>`).join('');
+  if (sfs.dataset.h !== sfh && document.activeElement !== sfs) { sfs.innerHTML = sfh; sfs.dataset.h = sfh }
+  sfs.value = stF; sfs.classList.toggle('on', !!stF);
   $('#hd').classList.toggle('on', hideDone); $('#hd').setAttribute('aria-pressed', hideDone);
   const crew = members.filter(m => m.role !== 'viewer');
   if (pf && pf !== '-' && !crew.some(m => m.id === pf)) pf = '';
@@ -262,24 +271,27 @@ function renderList(mine) {
   if (editing) return;
   const el = $('#list');
   if (!tasks.length) { el.innerHTML = '<li class="empty">De lijst is nog leeg.</li>'; return }
-  const vis = mine.filter(t => (!tagF || t.tag === tagF) && (!stF || isPend(t)) && !(hideDone && t.done) && byPerson(t));
-  if (!vis.length) { el.innerHTML = `<li class="empty">${stF ? 'Niets te checken.' : pf ? 'Geen taken voor deze persoon hier.' : mine.length && mine.every(t => t.done) ? 'Alles van deze figuur is klaar.' : 'Geen taken met dit filter.'}</li>`; return }
+  const vis = mine.filter(t => (!tagF || t.tag === tagF) && (!stF || stOf(t) === stF) && !(hideDone && t.done) && byPerson(t));
+  if (!vis.length) { el.innerHTML = `<li class="empty">${stF ? `Geen taken met status “${stF === 'pend' ? 'te checken' : ST_L[stF].toLowerCase()}”.` : pf ? 'Geen taken voor deze persoon hier.' : mine.length && mine.every(t => t.done) ? 'Alles van deze figuur is klaar.' : 'Geen taken met dit filter.'}</li>`; return }
   const a = document.activeElement, fid = a && a.closest && a.closest('.task') ? a.closest('.task').dataset.id : null, fcl = a && typeof a.className === 'string' ? a.className.split(' ')[0] : '';
   const own = canEdit(), mark = canMark(), chk2 = canChk(), crew = members.filter(m => m.role !== 'viewer');
   el.innerHTML = vis.map(t => {
     const g = tagOf(t.tag), fg = byId[t.fig], pd = isPend(t), r = pd ? rev[t.id] : null;
     const by = r ? (nameOf(r.member_id) || 'iemand') : '';
-    const chk = t.done || pd, mine2 = pd && me && r.member_id === me.id, dis = t.done ? !own : pd ? !mine2 : !mark;
+    const mine2 = pd && me && r.member_id === me.id, so = stOf(t);
+    const act = so === 'todo' ? (mark ? 'beginnen (bezig)' : '') : so === 'bezig' ? (mark ? 'klaar te melden' : '') : so === 'pend' ? (mine2 ? 'je melding in te trekken' : '') : (own ? 'weer open te zetten' : '');
+    const sbtn = `<button class="sb s-${so}" type="button"${act ? '' : ' disabled'} aria-label="Status: ${ST_L[so]}${act ? '. Tik om ' + act : ''}" title="${ST_L[so]}${act ? ' · tik om ' + act : ''}">${so === 'bezig' ? I_HALF : so === 'todo' ? '' : I_CHK}</button>`;
+    const bz = so === 'bezig' ? ` · <span class="bz">Bezig${t.started_by && nameOf(t.started_by) ? ': ' + esc(nameOf(t.started_by)) : ''}</span>` : '';
     const ph = (photosOf(t)[0] || {}).path || '';
     const wait = pd ? ` · <span class="wait">${mine2 ? 'Jij meldde klaar' : 'Klaar gemeld door ' + esc(by)}${r.at ? ', ' + esc(fmtDate(r.at)) : ''} · wacht op check</span>` : t.done && t.done_by ? ` · <span class="chk">${esc(nameOf(t.done_by) || 'iemand')} ✓ ${esc(nameOf(t.checked_by) || 'iemand')}</span>` : '';
     const whoSel = own && crew.length ? `<select class="who" aria-label="Wie doet dit"><option value="">wie?</option>${crew.map(m => `<option value="${esc(m.id)}"${m.id === t.who ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select>` : '';
-    const whoMeta = !whoSel && t.who && nameOf(t.who) ? ` · <b>${esc(nameOf(t.who))}</b>` : '';
+    const whoMeta = !whoSel && t.who && nameOf(t.who) && !(t.started_at && !t.done && t.who === t.started_by) ? ` · <b>${esc(nameOf(t.who))}</b>` : '';
     const tail = whoSel
       + (ph ? `<button class="pht" type="button" data-ph="${esc(ph)}" aria-label="Foto bekijken">${urls[ph] ? `<img src="${esc(urls[ph])}" alt="" loading="lazy">` : ''}</button>` : '')
       + (mark && !t.done && (!pd || mine2) ? `<button class="ib cam" type="button" aria-label="Foto toevoegen">${I_CAM}</button>` : '')
       + (own ? `<button class="ib e" type="button" aria-label="Bewerk taak">${I_ED}</button><button class="ib x" type="button" aria-label="Verwijder taak">${I_X}</button>` : '');
     const np = photosOf(t).length, ind = (np ? ` · <span class="ic">${I_CAM}${np}</span>` : '') + (t.notes ? ` · <span class="ic">${I_NOTE}</span>` : '');
-    return `<li class="task${t.done ? ' done' : ''}${pd ? ' pend' : ''}" data-id="${esc(t.id)}"><label class="ck"><input type="checkbox"${chk ? ' checked' : ''}${dis ? ' disabled' : ''} aria-label="Klaar: ${esc(t.text)}"></label><button class="tb" type="button" aria-label="Details van ${esc(t.text)}"><span class="tx">${esc(t.text)}</span><span class="meta"><i class="dot" style="background:${esc(g.c)}"></i> ${esc(g.l)}${(sel === 'alles' || (KIDS[sel] && t.fig !== sel)) && fg ? ' · ' + esc(fg.name) : ''}${whoMeta}${ind}${wait}</span></button>${tail ? `<span class="tail">${tail}</span>` : ''}${pd && chk2 && !mine2 ? '<span class="acts"><button class="ok" type="button">Good to go</button><button class="no" type="button">Nog niet</button></span>' : ''}</li>`;
+    return `<li class="task${t.done ? ' done' : ''}${pd ? ' pend' : ''}" data-id="${esc(t.id)}">${sbtn}<button class="tb" type="button" aria-label="Details van ${esc(t.text)}"><span class="tx">${esc(t.text)}</span><span class="meta"><i class="dot" style="background:${esc(g.c)}"></i> ${esc(g.l)}${(sel === 'alles' || (KIDS[sel] && t.fig !== sel)) && fg ? ' · ' + esc(fg.name) : ''}${whoMeta}${bz}${ind}${wait}</span></button>${tail ? `<span class="tail">${tail}</span>` : ''}${pd && chk2 && !mine2 ? '<span class="acts"><button class="ok" type="button">Good to go</button><button class="no" type="button">Nog niet</button></span>' : ''}</li>`;
   }).join('');
   if (fid) { const li = [...el.children].find(x => x.dataset.id === fid); const tg = li && ((fcl && li.querySelector('.' + fcl)) || li.querySelector('input')); if (tg) tg.focus() }
 }
@@ -348,7 +360,7 @@ function renderCrew() {
 }
 function renderStatus() {
   const se = $('#status'); if (!se || !me) return;
-  const msg = !loaded ? 'Laden…' : canMark() ? `Hoi ${me.name}! Vink af wat jij gedaan hebt. Daarna checkt iemand anders het met Good to go.` : canChk() ? `Hoi ${me.name}! Je kunt werk van anderen checken met Good to go.` : canEdit() ? `Hoi ${me.name}! Je kunt taken toevoegen en bewerken.` : `Hoi ${me.name}, je kunt meekijken.`;
+  const msg = !loaded ? 'Laden…' : canMark() ? `Hoi ${me.name}! Tik op het rondje bij een taak: eerst Bezig, daarna Klaar. Een ander checkt het met Good to go.` : canChk() ? `Hoi ${me.name}! Je kunt werk van anderen checken met Good to go.` : canEdit() ? `Hoi ${me.name}! Je kunt taken toevoegen en bewerken.` : `Hoi ${me.name}, je kunt meekijken.`;
   se.classList.toggle('live', live); se.querySelector('span').textContent = msg + (live ? '' : ' (live bijwerken maakt verbinding…)');
 }
 
@@ -370,6 +382,13 @@ async function signPhotos() {
 
 /* ---------- schrijven ---------- */
 const find = id => tasks.find(t => t.id === id);
+function step(t) {
+  const so = stOf(t);
+  if (so === 'todo' && canMark()) ops.start(t, true);
+  else if (so === 'bezig' && canMark()) ops.mark(t);
+  else if (so === 'pend' && myReport(t)) ops.mark(t);
+  else if (so === 'done' && canEdit()) ops.reopen(t);
+}
 async function run(q, okMsg) {
   const {error} = await q;
   if (error) { toast(/permission|security|policy/i.test(error.message || '') ? 'Dat mag je niet wijzigen.' : 'Opslaan lukte niet. Probeer het nog eens.'); return false }
@@ -383,6 +402,7 @@ const ops = {
     if (!canCheck(t)) { toast(myReport(t) ? 'Je eigen melding moet door iemand anders gecheckt worden.' : 'Deze taak is nog niet klaar gemeld.'); render(); return }
     if (await run(sb.rpc('check_task', {p_task: t.id}))) { later('tasks'); later('reviews'); toast('Good to go!', () => ops.uncheck(t)) } else render();
   },
+  async start(t, on) { if (await run(sb.rpc('set_started', {p_task: t.id, p_on: on}), on ? 'Status: bezig' : 'Status: te doen')) later('tasks'); else render() },
   async uncheck(t) { if (await run(sb.rpc('uncheck_task', {p_task: t.id}))) { later('tasks'); later('reviews') } else render() },
   async reopen(t) { if (await run(T().update({done: false, done_at: null, done_by: null, checked_by: null}).eq('id', t.id))) later('tasks'); else render() },
   async reject(t) { if (await run(R().delete().eq('task_id', t.id))) later('reviews') },
@@ -436,7 +456,8 @@ function closeTask() { openT = null; $('#td').hidden = true; }
 function stateText(t) {
   if (t.done) return 'Klaar' + (t.done_at ? ' sinds ' + fmtDate(t.done_at) : '') + (t.done_by ? ` · gedaan door ${nameOf(t.done_by) || 'iemand'}, gecheckt door ${nameOf(t.checked_by) || 'iemand'}` : '');
   if (isPend(t)) { const r = rev[t.id]; return `${myReport(t) ? 'Jij meldde klaar' : 'Klaar gemeld door ' + (nameOf(r.member_id) || 'iemand')}${r.at ? ', ' + fmtDate(r.at) : ''} · wacht op check door een ander` }
-  return 'Open';
+  if (t.started_at) return `${nameOf(t.started_by) || 'Iemand'} is ermee bezig sinds ${fmtDate(t.started_at)}`;
+  return '';
 }
 function renderTask(first) {
   if (!openT) return;
@@ -444,12 +465,13 @@ function renderTask(first) {
   const ta = $('#tdn'); if (!first && ta && document.activeElement === ta) return;
   const f = byId[t.fig], g = tagOf(t.tag), own = canEdit(), pd = isPend(t), ps = photosOf(t);
   $('#tdfig').textContent = f ? f.name : 'Taak'; $('#tdfig').dataset.fig = f ? f.id : '';
-  const act = t.done ? (own ? '<button class="btn sec" type="button" data-a="reopen">Weer openzetten</button>' : '')
-    : pd ? (canCheck(t) ? '<button class="btn" type="button" data-a="ok">Good to go</button><button class="btn sec" type="button" data-a="no">Nog niet</button>' : myReport(t) ? '<button class="btn sec" type="button" data-a="mark">Melding intrekken</button>' : '')
-    : canMark() ? '<button class="btn" type="button" data-a="mark">Klaar, ik heb het gedaan</button>' : '';
+  const so = stOf(t), act = so === 'done' ? (own ? '<button class="btn sec" type="button" data-a="reopen">Weer openzetten</button>' : '')
+    : so === 'pend' ? (canCheck(t) ? '<button class="btn" type="button" data-a="ok">Good to go</button><button class="btn sec" type="button" data-a="no">Nog niet</button>' : myReport(t) ? '<button class="btn sec" type="button" data-a="mark">Melding intrekken</button>' : '')
+    : !canMark() ? '' : so === 'todo' ? '<button class="btn" type="button" data-a="start">Ik begin eraan</button><button class="btn sec" type="button" data-a="mark">Al klaar</button>'
+    : '<button class="btn" type="button" data-a="mark">Klaar, ik heb het gedaan</button><button class="btn sec" type="button" data-a="stop">Terug naar te doen</button>';
   const canDel = p => p.id && (canEdit() || (me && p.by === me.id));
   $('#tdb').innerHTML = `<h2 class="tdt" id="tdt">${esc(t.text)}</h2>
-    <p class="tdm"><i class="dot" style="background:${esc(g.c)}"></i> ${esc(g.l)}${t.who && nameOf(t.who) ? ' · <b>' + esc(nameOf(t.who)) + '</b>' : ''} · ${esc(stateText(t))}</p>
+    <p class="tdm"><span class="stp s-${stOf(t)}">${ST_L[stOf(t)]}</span> <i class="dot" style="background:${esc(g.c)}"></i> ${esc(g.l)}${t.who && nameOf(t.who) ? ' · <b>' + esc(nameOf(t.who)) + '</b>' : ''}${stateText(t) ? ' · ' + esc(stateText(t)) : ''}</p>
     ${act ? `<div class="tda">${act}</div>` : ''}
     <h3 class="tdh">Notities</h3>
     ${own ? `<textarea id="tdn" maxlength="2000" rows="4" placeholder="Waar ligt het, hoe moet het, waar moet je op letten…" aria-label="Notities"></textarea>` : t.notes ? `<p class="tdnote">${esc(t.notes)}</p>` : '<p class="small">Nog geen notities.</p>'}
@@ -485,6 +507,8 @@ $('#td').addEventListener('click', async e => {
   const a = e.target.closest('[data-a]'); if (!a) return;
   const k = a.dataset.a;
   if (k === 'mark' && canMark() && (!isPend(t) || myReport(t))) ops.mark(t);
+  else if (k === 'start' && canMark()) ops.start(t, true);
+  else if (k === 'stop' && canMark()) ops.start(t, false);
   else if (k === 'ok') ops.check(t);
   else if (k === 'no' && canCheck(t)) ops.reject(t);
   else if (k === 'reopen' && canEdit()) ops.reopen(t);
@@ -581,7 +605,8 @@ $('#pend').addEventListener('click', () => select('alles', {tag: '', st: 'pend',
 const setPf = v => { pf = v; try { localStorage.setItem('bouwlijst-pf', pf) } catch (e) {} };
 $('#prows').addEventListener('click', e => { const r = e.target.closest('.row'); if (!r) return; const id = r.dataset.pid; setPf(pf === id ? '' : id); select('alles', {tag: '', st: '', scroll: true}); render() });
 $('#tools').addEventListener('click', e => { const b = e.target.closest('.tg'); if (!b) return; tagF = b.dataset.tag; if (tagF) $('#ag').value = tagF; render() });
-$('#tools2').addEventListener('click', e => { const b = e.target.closest('.tg'); if (!b) return; if (b.id === 'mine') { const on = pf !== me.id; setPf(on ? me.id : ''); if (on && sel !== 'alles') { select('alles', {tag: '', st: ''}); return } } else if (b.id === 'hd') hideDone = !hideDone; else if (b.id === 'st') stF = stF ? '' : 'pend'; render() });
+$('#tools2').addEventListener('click', e => { const b = e.target.closest('.tg'); if (!b) return; if (b.id === 'mine') { const on = pf !== me.id; setPf(on ? me.id : ''); if (on && sel !== 'alles') { select('alles', {tag: '', st: ''}); return } } else if (b.id === 'hd') hideDone = !hideDone; render() });
+$('#tools2').addEventListener('change', e => { if (e.target.id === 'sf') { stF = e.target.value; render() } });
 addEventListener('hashchange', () => { const h = location.hash.slice(1); if (h !== sel) select(h) });
 
 const L = $('#list');
@@ -589,15 +614,13 @@ L.addEventListener('error', e => { if (e.target.tagName === 'IMG') { const b = e
 L.addEventListener('change', e => {
   const li = e.target.closest('.task'), t = li && find(li.dataset.id); if (!t) return;
   if (e.target.classList.contains('who')) { if (canEdit()) ops.who(t, e.target.value); return }
-  if (e.target.type !== 'checkbox') return;
-  if (t.done) { if (canEdit()) ops.reopen(t); else render() }
-  else if (canMark() && (!isPend(t) || myReport(t))) ops.mark(t);
-  else render();
+
 });
 L.addEventListener('click', e => {
   const li = e.target.closest('.task'); if (!li) return; const t = find(li.dataset.id); if (!t) return;
   const ph = e.target.closest('.pht');
   if (ph || e.target.closest('.tb')) { openTask(t.id); return }
+  if (e.target.closest('.sb')) { step(t); return }
   if (e.target.closest('.cam')) { if (canMark()) { upFor = t.id; $('#file').click() } return }
   if (e.target.closest('.ok')) { ops.check(t); return }
   if (e.target.closest('.no')) { if (canCheck(t)) ops.reject(t); return }
