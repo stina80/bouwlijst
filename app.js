@@ -16,7 +16,9 @@ const I_CAM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 /* ---------- staat ---------- */
 let sb = null, me = null, live = false, loaded = false;
 let META = {}, TAGS = {}, FIGS = [], byId = {}, DRAW = null, drawUrl = '';
-let tasks = [], rev = {}, members = [], memList = [];
+let tasks = [], rev = {}, members = [], memList = [], msgs = [];
+let lastRead = 0, mto = new Set();
+try { lastRead = +localStorage.getItem('bouwlijst-read') || 0 } catch (e) {}
 let sel = '', tagF = '', stF = '', hideDone = false, editing = null, pf = '', upFor = null;
 const urls = {};      /* foto-pad -> tijdelijke url */
 try { pf = localStorage.getItem('bouwlijst-pf') || '' } catch (e) {}
@@ -56,7 +58,7 @@ function showLb({html = '', title = '', text = '', buttons = []}) {
 }
 const hideLb = () => { $('#lb').hidden = true };
 $('#lb').addEventListener('click', e => { if (e.target.id === 'lb') hideLb() });
-addEventListener('keydown', e => { if (e.key === 'Escape') { hideLb(); $('#qrsheet').hidden = true } });
+addEventListener('keydown', e => { if (e.key === 'Escape') { hideLb(); $('#qrsheet').hidden = true; if (!$('#msgs').hidden) closeMsgs() } });
 
 /* ---------- opstarten en inloggen ---------- */
 async function boot() {
@@ -94,7 +96,7 @@ $('#logout').addEventListener('click', async () => {
 async function start(who) {
   me = who; $('#login').hidden = true; $('#app').hidden = false; $('#stats').hidden = false;
   $('#qrall').hidden = !isOwner(); $('#drawb').hidden = !isOwner();
-  await Promise.all([load('settings'), load('tasks'), load('reviews'), load('members')]);
+  await Promise.all([load('settings'), load('tasks'), load('reviews'), load('members'), load('messages')]);
   if (isOwner()) await loadMemList();
   loaded = true;
   const h = location.hash.slice(1); sel = byId[h] ? h : (byId[META.start] ? META.start : (FIGS[0] || ALL).id);
@@ -119,6 +121,7 @@ async function load(t) {
   if (t === 'tasks') { const {data, error} = await sb.from('tasks').select('*').order('sort'); if (!error) tasks = data || [] }
   if (t === 'reviews') { const {data, error} = await sb.from('reviews').select('*'); if (!error) rev = Object.fromEntries((data || []).map(r => [r.task_id, r])) }
   if (t === 'members') { const {data, error} = await sb.from('members').select('id,name,role').order('name'); if (!error) members = data || [] }
+  if (t === 'messages') { const {data, error} = await sb.from('messages').select('*').order('created_at', {ascending: false}).limit(200); if (!error) msgs = data || [] }
 }
 async function loadMemList() { const {data} = await sb.rpc('member_list'); memList = data || [] }
 
@@ -138,9 +141,9 @@ function later(t) {
 }
 function subscribe() {
   const ch = sb.channel('bouwlijst');
-  ['tasks', 'reviews', 'members', 'settings'].forEach(t => ch.on('postgres_changes', {event: '*', schema: 'public', table: t}, () => later(t)));
+  ['tasks', 'reviews', 'members', 'settings', 'messages'].forEach(t => ch.on('postgres_changes', {event: '*', schema: 'public', table: t}, () => later(t)));
   ch.subscribe(st => { live = st === 'SUBSCRIBED'; renderStatus() });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && loaded) ['tasks', 'reviews', 'members', 'settings'].forEach(later) });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && loaded) ['tasks', 'reviews', 'members', 'settings', 'messages'].forEach(later) });
 }
 
 /* ---------- vaste onderdelen (na laden van instellingen) ---------- */
@@ -169,7 +172,7 @@ function setupStatic() {
   const tg = Object.entries(TAGS);
   $('#trows').innerHTML = tg.map(([k, t]) => `<button class="row" type="button" data-tag="${esc(k)}"><span class="n d" style="background:${esc(t.c)}"></span><span class="nm">${esc(t.l)}</span><span class="ct" data-c>–</span><span class="bar"><i style="background:${esc(t.c)}"></i><b></b></span></button>`).join('');
   $('#tools').innerHTML = `<button class="tg" type="button" data-tag="">Alle soorten</button>` + tg.map(([k, t]) => `<button class="tg" type="button" data-tag="${esc(k)}"><i class="dot" style="background:${esc(t.c)}"></i>${esc(t.l)}</button>`).join('');
-  $('#tools2').innerHTML = `<label id="pfl" hidden>Taken van <select id="pf"></select></label><button class="tg" type="button" id="st"><i class="dot" style="background:var(--gold)"></i><span>Te accorderen</span></button><button class="tg hd" type="button" id="hd" aria-pressed="false">Verberg klaar</button>`;
+  $('#tools2').innerHTML = `<button class="tg" type="button" id="mine" hidden><span>Mijn taken</span></button><label id="pfl" hidden>Taken van <select id="pf"></select></label><button class="tg" type="button" id="st"><i class="dot" style="background:var(--gold)"></i><span>Te accorderen</span></button><button class="tg hd" type="button" id="hd" aria-pressed="false">Verberg klaar</button>`;
   $('#af').innerHTML = FIGS.map(f => `<option value="${esc(f.id)}">${esc(f.name)}</option>`).join('');
   $('#ag').innerHTML = tg.map(([k, t]) => `<option value="${esc(k)}">${esc(t.l)}</option>`).join('');
   if (Object.hasOwn(TAGS, 'constructie')) $('#ag').value = 'constructie';
@@ -225,7 +228,11 @@ function render() {
   const pfs = $('#pf'), opts = [['', 'iedereen'], ...(crew.length ? [['-', 'niemand toegewezen']] : []), ...crew.map(m => [m.id, m.name])];
   const html = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
   if (pfs.dataset.h !== html && document.activeElement !== pfs) { pfs.innerHTML = html; pfs.dataset.h = html }
-  pfs.value = pf; $('#pfl').hidden = crew.length < 2;
+  pfs.value = pf; $('#pfl').hidden = crew.length < 1;
+  const myOpen = tasks.filter(t => t.who === me.id && !t.done).length, mb = $('#mine');
+  mb.hidden = !tasks.some(t => t.who === me.id) && pf !== me.id; mb.classList.toggle('on', pf === me.id);
+  mb.querySelector('span').textContent = `Mijn taken (${myOpen} open)`;
+  renderPeople(crew); renderMsgBadge();
   $('#add').hidden = !isOwner(); $('#af').hidden = sel !== 'alles';
   $('#at').placeholder = sel === 'alles' ? 'Nieuwe taak…' : `Nieuwe taak voor ${f.name}…`;
   renderList(mine); renderCrew(); renderStatus();
@@ -256,6 +263,60 @@ function renderList(mine) {
   }).join('');
   if (fid) { const li = [...el.children].find(x => x.dataset.id === fid); const tg = li && ((fcl && li.querySelector('.' + fcl)) || li.querySelector('input')); if (tg) tg.focus() }
 }
+
+function renderPeople(crew) {
+  const box = $('#pbox'), withTasks = crew.filter(m => tasks.some(t => t.who === m.id));
+  box.hidden = !withTasks.length; if (box.hidden) return;
+  const rows = [...withTasks.map(m => [m.id, m.name, tasks.filter(t => t.who === m.id)]), ['-', 'Niet toegewezen', tasks.filter(t => !t.who)]];
+  $('#prows').innerHTML = rows.map(([id, name, a]) => { const [d, n, p] = cnt(a); return `<button class="row${pf === id ? ' on' : ''}" type="button" data-pid="${esc(id)}"><span class="n av">${id === '-' ? '?' : esc(name.trim().charAt(0).toUpperCase())}</span><span class="nm">${esc(name)}${id === me.id ? ' (jij)' : ''}</span><span class="ct">${d}/${n}</span><span class="bar"><i style="width:${pct(d, n)}%"></i><b style="width:${n ? p / n * 100 : 0}%"></b></span></button>` }).join('');
+}
+
+/* ---------- berichten ---------- */
+const unread = () => msgs.filter(m => m.sender !== me.id && Date.parse(m.created_at) > lastRead).length;
+function renderMsgBadge() { const n = unread(), b = $('#msgn'); b.hidden = !n; b.textContent = n; if (!$('#msgs').hidden) renderMsgs() }
+const fmtTime = s => { const d = new Date(s); if (isNaN(d)) return ''; const t = d.toLocaleTimeString('nl-NL', {hour: '2-digit', minute: '2-digit'}); return d.toDateString() === new Date().toDateString() ? t : `${fmtDate(d)} ${t}` };
+function renderTo() {
+  const others = members.filter(m => m.id !== me.id);
+  $('#mto').innerHTML = `<button type="button" class="rc${mto.size ? '' : ' on'}" data-to="" aria-pressed="${!mto.size}">Iedereen</button>` + others.map(m => `<button type="button" class="rc${mto.has(m.id) ? ' on' : ''}" data-to="${esc(m.id)}" aria-pressed="${mto.has(m.id)}">${esc(m.name)}</button>`).join('');
+  const fs = $('#mfig'), html = `<option value="">algemeen</option>` + FIGS.map(f => `<option value="${esc(f.id)}">${esc(f.name)}</option>`).join('');
+  if (fs.dataset.h !== html) { const v = fs.value; fs.innerHTML = html; fs.dataset.h = html; fs.value = v }
+}
+function renderMsgs() {
+  renderTo();
+  const el = $('#mlist');
+  if (!msgs.length) { el.innerHTML = '<li class="empty">Nog geen berichten. Stuur hierboven het eerste.</li>'; return }
+  el.innerHTML = msgs.map(m => {
+    const mine = m.sender === me.id, from = mine ? 'Jij' : (nameOf(m.sender) || 'Iemand');
+    const to = !(m.recipients || []).length ? 'iedereen' : m.recipients.map(id => id === me.id ? 'jou' : (nameOf(id) || 'iemand')).join(', ');
+    const f = m.fig && byId[m.fig], isNew = !mine && Date.parse(m.created_at) > lastRead;
+    return `<li class="msg${mine ? ' me' : ''}${isNew ? ' new' : ''}" data-id="${esc(m.id)}"><div class="mh"><b>${esc(from)}</b> aan ${esc(to)}<span>${esc(fmtTime(m.created_at))}</span></div><p>${esc(m.body)}</p><div class="ma">${f ? `<button type="button" class="tg" data-fig="${esc(f.id)}">${esc(f.name)}</button>` : ''}${mine ? '' : '<button type="button" data-a="re">Antwoord</button>'}${mine || isOwner() ? '<button type="button" data-a="del">Verwijderen</button>' : ''}</div></li>`;
+  }).join('');
+}
+function openMsgs() {
+  if (!$('#mfig').value && sel && sel !== 'alles' && byId[sel]) { renderTo(); $('#mfig').value = sel }
+  $('#msgs').hidden = false; renderMsgs();
+  lastRead = Date.now(); try { localStorage.setItem('bouwlijst-read', lastRead) } catch (e) {}
+  renderMsgBadge(); $('#mb').focus();
+}
+const closeMsgs = () => { $('#msgs').hidden = true; lastRead = Date.now(); try { localStorage.setItem('bouwlijst-read', lastRead) } catch (e) {} renderMsgBadge() };
+$('#msgb').addEventListener('click', openMsgs);
+$('#msgx').addEventListener('click', closeMsgs);
+$('#msgs').addEventListener('click', e => { if (e.target.id === 'msgs') closeMsgs() });
+$('#mto').addEventListener('click', e => { const b = e.target.closest('.rc'); if (!b) return; const id = b.dataset.to; if (!id) mto.clear(); else mto.has(id) ? mto.delete(id) : mto.add(id); renderTo() });
+$('#mf').addEventListener('submit', async e => {
+  e.preventDefault(); const body = $('#mb').value.trim(); if (!body) return;
+  const btn = $('#mf .btn'); btn.disabled = true;
+  const ok = await run(sb.from('messages').insert({recipients: [...mto], fig: $('#mfig').value || null, body: body.slice(0, 2000)}), mto.size ? 'Bericht verstuurd' : 'Bericht verstuurd aan iedereen');
+  btn.disabled = false; if (ok) { $('#mb').value = ''; await load('messages'); lastRead = Date.now(); try { localStorage.setItem('bouwlijst-read', lastRead) } catch (err) {} renderMsgs(); renderMsgBadge() }
+});
+$('#mlist').addEventListener('click', async e => {
+  const li = e.target.closest('.msg'); if (!li) return; const m = msgs.find(x => x.id === li.dataset.id); if (!m) return;
+  const fb = e.target.closest('[data-fig]');
+  if (fb) { closeMsgs(); select(fb.dataset.fig, {scroll: true}); return }
+  const a = e.target.closest('[data-a]'); if (!a) return;
+  if (a.dataset.a === 're') { mto.clear(); if (m.sender) mto.add(m.sender); renderTo(); if (m.fig) $('#mfig').value = m.fig; $('#mb').focus(); $('#msgs .dbody').scrollTop = 0 }
+  if (a.dataset.a === 'del' && await run(sb.from('messages').delete().eq('id', m.id), 'Bericht verwijderd')) { await load('messages'); renderMsgs(); renderMsgBadge() }
+});
 
 function renderCrew() {
   const box = $('#crewbox'); box.hidden = !isOwner(); if (box.hidden) return;
@@ -404,8 +465,10 @@ $('#chips').addEventListener('click', e => { const c = e.target.closest('.chip')
 $('#frows').addEventListener('click', e => { const r = e.target.closest('.row'); if (r) select(r.dataset.id, {scroll: true}) });
 $('#trows').addEventListener('click', e => { const r = e.target.closest('.row'); if (r) select('alles', {tag: r.dataset.tag, st: '', scroll: true}) });
 $('#pend').addEventListener('click', () => select('alles', {tag: '', st: 'pend', scroll: true}));
+const setPf = v => { pf = v; try { localStorage.setItem('bouwlijst-pf', pf) } catch (e) {} };
+$('#prows').addEventListener('click', e => { const r = e.target.closest('.row'); if (!r) return; const id = r.dataset.pid; setPf(pf === id ? '' : id); select('alles', {tag: '', st: '', scroll: true}); render() });
 $('#tools').addEventListener('click', e => { const b = e.target.closest('.tg'); if (!b) return; tagF = b.dataset.tag; if (tagF) $('#ag').value = tagF; render() });
-$('#tools2').addEventListener('click', e => { const b = e.target.closest('.tg'); if (!b) return; if (b.id === 'hd') hideDone = !hideDone; else if (b.id === 'st') stF = stF ? '' : 'pend'; render() });
+$('#tools2').addEventListener('click', e => { const b = e.target.closest('.tg'); if (!b) return; if (b.id === 'mine') { const on = pf !== me.id; setPf(on ? me.id : ''); if (on && sel !== 'alles') { select('alles', {tag: '', st: ''}); return } } else if (b.id === 'hd') hideDone = !hideDone; else if (b.id === 'st') stF = stF ? '' : 'pend'; render() });
 addEventListener('hashchange', () => { const h = location.hash.slice(1); if (h !== sel) select(h) });
 
 const L = $('#list');

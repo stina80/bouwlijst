@@ -172,6 +172,30 @@ form.madd select{min-height:46px;font-size:16px;padding:8px;border:1px solid var
   .qrgrid{grid-template-columns:repeat(3,1fr);gap:8mm}
   .qc{border-color:#999}
 }
+.badge{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;margin-left:4px;border-radius:99px;background:#d6246e;color:#fff;font-size:12px}
+.tools2 #mine.on{background:var(--teal);color:#fff;border-color:var(--teal)}
+.row .n.av{background:var(--mag)}
+.drawer{position:fixed;inset:0;z-index:10;background:rgba(10,20,22,.45);display:flex;justify-content:flex-end}
+.dpanel{width:min(460px,100%);height:100%;background:var(--card);display:flex;flex-direction:column;box-shadow:-8px 0 30px rgba(0,0,0,.25)}
+.dhead{display:flex;align-items:center;justify-content:space-between;padding:16px 16px 8px 20px;border-bottom:1px solid var(--line)}
+.dhead h2{font-size:28px}
+.dbody{overflow:auto;padding:14px 20px 24px;flex:1}
+.mtl{font-size:14px;color:var(--mut);margin-bottom:6px}
+.mto{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.rc{min-height:36px;padding:4px 12px;border:1px solid var(--line);border-radius:99px;background:transparent;font-size:14px}
+.rc.on{background:var(--teal);border-color:var(--teal);color:#fff}
+.mf textarea{width:100%;min-height:84px;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);resize:vertical}
+.mrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:8px 0}
+.mrow label{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mut)}
+.mrow select{min-height:42px;font-size:16px;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);max-width:200px}
+.mlist{list-style:none;margin:8px 0 0;padding:0;border-top:1px solid var(--line)}
+.msg{padding:12px 0;border-bottom:1px solid var(--line)}
+.msg.new{background:light-dark(#fff6dc,#2c3a2a);margin:0 -20px;padding:12px 20px}
+.msg .mh{font-size:13px;color:var(--mut);display:flex;flex-wrap:wrap;gap:4px 6px}.msg .mh b{color:var(--ink);font-size:15px}.msg .mh span{margin-left:auto}
+.msg p{margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.me p{color:var(--mut)}
+.ma{display:flex;flex-wrap:wrap;gap:6px}
+.ma button{min-height:34px;padding:2px 12px;border:1px solid var(--line);border-radius:99px;background:transparent;font-size:13px}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 10px 8px 16px;border-radius:12px;display:flex;gap:12px;align-items:center;box-shadow:0 6px 24px rgba(0,0,0,.25);font-size:15px;z-index:12;max-width:calc(100% - 32px)}
 .toast button{border:0;background:transparent;color:var(--gold);font-weight:700;min-height:40px;padding:0 8px}
 </style>
@@ -184,6 +208,7 @@ form.madd select{min-height:46px;font-size:16px;padding:8px;border:1px solid var
     <div><b id="tot">–</b>taken klaar<div class="bar"><i id="totbar"></i><b></b></div></div>
     <button class="pq" id="pend" type="button" hidden><b id="pendn">0</b>te accorderen</button>
     <div><b id="days">–</b><span id="dlabel">dagen</span></div>
+    <button class="hb" id="msgb" type="button">Berichten <b class="badge" id="msgn" hidden>0</b></button>
     <button class="hb" id="qrall" type="button" hidden>QR-kaartjes</button>
     <button class="hb" id="drawb" type="button" hidden>Tekening</button>
     <button class="hb" id="logout" type="button">Uitloggen</button>
@@ -239,6 +264,11 @@ form.madd select{min-height:46px;font-size:16px;padding:8px;border:1px solid var
     <div class="sep"></div>
     <h3>Per soort werk</h3>
     <div class="rows" id="trows"></div>
+    <div id="pbox" hidden>
+      <div class="sep"></div>
+      <h3>Per persoon</h3>
+      <div class="rows" id="prows"></div>
+    </div>
     <div id="crewbox" hidden>
       <div class="sep"></div>
       <h3>Ploeg</h3>
@@ -254,6 +284,19 @@ form.madd select{min-height:46px;font-size:16px;padding:8px;border:1px solid var
 </main>
 </div>
 
+<div class="drawer" id="msgs" hidden><div class="dpanel" role="dialog" aria-modal="true" aria-labelledby="msgt">
+  <div class="dhead"><h2 id="msgt">Berichten</h2><button class="ib" type="button" id="msgx" aria-label="Sluiten"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+  <div class="dbody">
+    <form class="mf" id="mf" autocomplete="off">
+      <div class="mtl">Aan</div>
+      <div class="mto" id="mto"></div>
+      <textarea id="mb" rows="3" maxlength="2000" placeholder="Schrijf een bericht of idee…" aria-label="Bericht"></textarea>
+      <div class="mrow"><label>Over <select id="mfig" aria-label="Over welk figuur"></select></label><button class="btn" type="submit">Versturen</button></div>
+      <p class="small">Alleen jij en de gekozen mensen kunnen een bericht lezen. Kies je “Iedereen”, dan ziet de hele ploeg het.</p>
+    </form>
+    <ul class="mlist" id="mlist"></ul>
+  </div>
+</div></div>
 <div class="lb" id="lb" hidden><div class="lbin" role="dialog" aria-modal="true" aria-labelledby="lbt"><div id="lbm"></div><h3 id="lbt"></h3><p id="lbp"></p><div class="row2" id="lbb"></div></div></div>
 <div class="qrsheet" id="qrsheet" hidden>
   <div class="qrbar"><h2>QR-kaartjes</h2><button class="btn" type="button" id="qrprint">Printen</button><button class="btn sec" type="button" id="qrclose">Sluiten</button></div>
