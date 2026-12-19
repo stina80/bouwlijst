@@ -36,6 +36,7 @@ const list = id => id === 'alles' ? tasks : KIDS[id] ? tasks.filter(t => t.fig =
 const blockOfSel = () => KIDS[sel] ? sel : PARENT[sel] || '';
 const polys = f => String(f.poly || '').split('|').map(x => x.trim()).filter(Boolean);
 const area = f => f.box ? f.box[2] * f.box[3] : 0;
+const noteKid = f => !!(PARENT[f.id] && byId[PARENT[f.id]] && byId[PARENT[f.id]].note);
 const cnt = a => [a.filter(t => t.done).length, a.length, a.filter(isPend).length];
 const byPerson = t => !pf || (pf === '-' ? !t.who : t.who === pf);
 const today = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()) };
@@ -117,7 +118,8 @@ async function load(t) {
     META = s.meta || {}; TAGS = s.tags || {}; FIGS = (Array.isArray(s.figs) ? s.figs : []).slice().sort((a, b) => (!!b.note - !!a.note) || String(a.n).localeCompare(String(b.n), 'nl', {numeric: true}));
     byId = Object.fromEntries([ALL, ...FIGS].map(f => [f.id, f]));
     KIDS = {}; PARENT = {};
-    FIGS.forEach(f => { const m = /^(\d+)[a-z]$/i.exec(String(f.n)), p = m && !f.note && FIGS.find(g => !g.note && String(g.n) === m[1]); if (p) { PARENT[f.id] = p.id; (KIDS[p.id] = KIDS[p.id] || []).push(f.id) } });
+    FIGS.forEach(f => { const m = /^(\d+)[a-z]$/i.exec(String(f.n)), p = f.parent ? FIGS.find(g => g.id === f.parent && g !== f) : m && !f.note && FIGS.find(g => !g.note && String(g.n) === m[1]); if (p) { PARENT[f.id] = p.id; (KIDS[p.id] = KIDS[p.id] || []).push(f.id) } });
+    FIGS = FIGS.filter(f => !PARENT[f.id]).flatMap(t => [t, ...FIGS.filter(k => PARENT[k.id] === t.id)]);
     const nd = s.drawing && typeof s.drawing.path === 'string' ? s.drawing : null;
     if (!DRAW || !nd || DRAW.path !== nd.path) {
       DRAW = nd; drawUrl = '';
@@ -167,7 +169,7 @@ function setupStatic() {
   $('#dlabel').textContent = `dagen tot ${META.deadlineLabel || 'de deadline'}`; $('#days').textContent = daysLeft();
   const svg = $('#hs'); svg.setAttribute('viewBox', `0 0 ${W()} ${H()}`);
   svg.innerHTML = '<path id="dim" d="" fill-rule="evenodd" opacity="0"/>' + FIGS.filter(f => f.poly).sort((a, b) => area(b) - area(a)).map(f => polys(f).map(pt => `<polygon class="hs${KIDS[f.id] ? ' blk' : ''}" data-id="${esc(f.id)}" points="${esc(pt)}" vector-effect="non-scaling-stroke"><title>${esc(f.name)}</title></polygon>`).join('')).join('');
-  $('#pins').innerHTML = FIGS.filter(f => f.pin).map(f => `<button class="pin${PARENT[f.id] ? ' sm' : ''}" type="button" data-id="${esc(f.id)}" style="left:${f.pin[0] / W() * 100}%;top:${f.pin[1] / H() * 100}%" aria-label="${esc(f.n)}. ${esc(f.name)}">${esc(f.n)}</button>`).join('')
+  $('#pins').innerHTML = FIGS.filter(f => f.pin).map(f => `<button class="pin${PARENT[f.id] ? ' sm' : ''}${noteKid(f) ? ' nt' : ''}" type="button" data-id="${esc(f.id)}" style="left:${f.pin[0] / W() * 100}%;top:${f.pin[1] / H() * 100}%" aria-label="${noteKid(f) ? '' : esc(f.n) + '. '}${esc(f.name)}">${noteKid(f) ? I_NOTE : esc(f.n)}</button>`).join('')
     + FIGS.filter(f => Array.isArray(f.note)).map(f => `<button class="note" type="button" data-id="${esc(f.id)}" style="left:${f.note[0] / W() * 100}%;top:${f.note[1] / H() * 100}%"><b>${esc(f.name)}</b><small data-c></small></button>`).join('');
   const img = $('#img'), noimg = $('#noimg'), art = $('#art'), [bx, by, bw, bh] = dbox();
   art.style.setProperty('--ar', W() / H()); art.classList.toggle('has', !!drawUrl);
@@ -178,7 +180,7 @@ function setupStatic() {
     noimg.innerHTML = isOwner() ? '<div><p>Er staat nog geen ontwerptekening in.</p><button class="btn" type="button" id="up1">Tekening uploaden</button></div>' : '<p>Er staat nog geen ontwerptekening in. Kies hieronder een figuur.</p>';
   }
   $('#chips').innerHTML = [ALL, ...FIGS].map(f => `<button class="chip${PARENT[f.id] ? ' sub' : ''}" type="button" role="tab" data-id="${esc(f.id)}"${PARENT[f.id] ? ` data-p="${esc(PARENT[f.id])}"` : ''}>${thumb(f)}<span>${esc(f.name)}<small data-c>–</small></span></button>`).join('');
-  $('#frows').innerHTML = FIGS.map(f => { return `<button class="row${PARENT[f.id] ? ' sub' : ''}${KIDS[f.id] ? ' blk' : ''}" type="button" data-id="${esc(f.id)}"><span class="n${f.note ? ' nt' : ''}">${f.note ? I_NOTE : esc(f.n)}</span><span class="nm">${esc(f.name)}</span><span class="ct" data-c>–</span><span class="bar"><i></i><b></b></span></button>` }).join('');
+  $('#frows').innerHTML = FIGS.map(f => { return `<button class="row${PARENT[f.id] ? ' sub' : ''}${KIDS[f.id] ? ' blk' : ''}" type="button" data-id="${esc(f.id)}"><span class="n${f.note || noteKid(f) ? ' nt' : ''}">${f.note || noteKid(f) ? I_NOTE : esc(f.n)}</span><span class="nm">${esc(f.name)}</span><span class="ct" data-c>–</span><span class="bar"><i></i><b></b></span></button>` }).join('');
   const tg = Object.entries(TAGS);
   $('#trows').innerHTML = tg.map(([k, t]) => `<button class="row" type="button" data-tag="${esc(k)}"><span class="n d" style="background:${esc(t.c)}"></span><span class="nm">${esc(t.l)}</span><span class="ct" data-c>–</span><span class="bar"><i style="background:${esc(t.c)}"></i><b></b></span></button>`).join('');
   $('#tools').innerHTML = `<button class="tg" type="button" data-tag="">Alle soorten</button>` + tg.map(([k, t]) => `<button class="tg" type="button" data-tag="${esc(k)}"><i class="dot" style="background:${esc(t.c)}"></i>${esc(t.l)}</button>`).join('');
@@ -224,7 +226,7 @@ function render() {
   document.querySelectorAll('#trows .row').forEach(r => { const [d, n, p] = cnt(tasks.filter(t => t.tag === r.dataset.tag)); r.classList.toggle('on', sel === 'alles' && tagF === r.dataset.tag); r.querySelector('[data-c]').textContent = `${d}/${n}`; setBar(r, d, p, n) });
   forecast();
   /* paneel */
-  $('#pth').outerHTML = thumb(f).replace('class="th"', 'class="th" id="pth"');
+  $('#pth').outerHTML = thumb(f).replace('<span class="th', '<span id="pth" class="th');
   $('#pname').textContent = f.name; $('#pblurb').textContent = f.blurb || '';
   const mine = list(sel), [d, n, p] = cnt(mine);
   $('#pcount').textContent = n ? `${d} van ${n} klaar` + (p ? `, ${p} te accorderen` : '') : 'Nog geen taken';
@@ -423,7 +425,7 @@ function qrSvg(url) {
 const figUrl = id => `${baseUrl()}#${id}`;
 $('#qrb').addEventListener('click', () => { const f = byId[sel] || ALL; showLb({html: `<div class="qr">${qrSvg(figUrl(f.id))}</div>`, title: f.name, text: `Scan om de takenlijst te openen:\n${figUrl(f.id)}`}) });
 $('#qrall').addEventListener('click', () => {
-  $('#qrgrid').innerHTML = [...FIGS, ALL].map(f => `<div class="qc" data-id="${esc(f.id)}">${qrSvg(figUrl(f.id))}<div class="nm"><span>${f.id === 'alles' ? '∑' : f.note ? '✎' : esc(f.n)}</span>${esc(f.name)}</div><small>Scan voor de takenlijst</small><button type="button">SVG voor laser</button></div>`).join('');
+  $('#qrgrid').innerHTML = [...FIGS, ALL].map(f => `<div class="qc" data-id="${esc(f.id)}">${qrSvg(figUrl(f.id))}<div class="nm"><span>${f.id === 'alles' ? '∑' : f.note || noteKid(f) ? '✎' : esc(f.n)}</span>${esc(f.name)}</div><small>Scan voor de takenlijst</small><button type="button">SVG voor laser</button></div>`).join('');
   $('#qrsheet').hidden = false;
 });
 $('#qrclose').addEventListener('click', () => { $('#qrsheet').hidden = true });
@@ -431,7 +433,7 @@ $('#qrprint').addEventListener('click', () => window.print());
 $('#qrgrid').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const c = b.closest('.qc'), f = byId[c.dataset.id];
   const blob = new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n` + qrSvg(figUrl(f.id))], {type: 'image/svg+xml'});
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `qr-${f.note ? 'briefje' : String(f.n).padStart(2, '0')}-${f.id}.svg`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `qr-${f.note || noteKid(f) ? 'briefje' : String(f.n).padStart(2, '0')}-${f.id}.svg`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 });
 
 /* ---------- ploeg (eigenaar) ---------- */
