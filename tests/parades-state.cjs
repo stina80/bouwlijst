@@ -21,7 +21,7 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
 const sync=()=>moduleApi.sync({available:true,visible:true});
 const click=(id,v)=>listeners.click({target:{closest:()=>({dataset:{parade:id,answer:String(v)},hasAttribute:()=>false})}});
 (async()=>{
-  moduleApi.configure({client,getMe:()=>me,getMembers:()=>roster,notify:m=>notices.push(m)});sync();await flush();
+  moduleApi.configure({client,getMe:()=>me,getMembers:()=>roster,isAdmin:()=>me.role==='owner'||me.perms?.includes('admin'),notify:m=>notices.push(m)});sync();await flush();
   assert.match(root.innerHTML,/0\/5 ingevuld/); assert.match(shortcut.textContent,/5 open/);
   await click('t-ven',false); assert.match(root.innerHTML,/1\/5 ingevuld/);assert.equal(rows[0].attending,false);
   fail=true;await click('velden',true);assert.match(root.innerHTML,/1\/5 ingevuld/);assert.match(notices.at(-1),/niet opgeslagen/);
@@ -36,5 +36,6 @@ const click=(id,v)=>listeners.click({target:{closest:()=>({dataset:{parade:id,an
   await click('t-ven',true);assert.match(root.innerHTML,/Alle 5 optochten ingevuld/);
   me=roster[1];sync();await flush();assert.match(root.innerHTML,/0\/5 ingevuld/);assert.doesNotMatch(root.innerHTML,/parade-admin/);
   await click('someren',false);assert.match(root.innerHTML,/1\/5 ingevuld/);assert.equal(rows.find(r=>r.member_id==='viewer').attending,false);
+  me={...roster[1],perms:['admin']};sync();await flush();assert.match(root.innerHTML,/parade-admin/);
   console.log('PASS: explicit false counts as response; missing detected; new user automatically open; failed writes retain state; personal changes; viewer can respond; owner-only settings');
 })().catch(e=>{console.error(e);process.exitCode=1});

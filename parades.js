@@ -10,18 +10,18 @@
   const shortcut = document.querySelector('#parade-link');
   const tasksTitle = document.querySelector('#parade-tasks-title');
   const configFields = 'email,last_checked_at,last_sent_at,next_due_at,last_error';
-  let api, getMe, getMembers, notify, key = '', opened = false, available = false;
+  let api, getMe, getMembers, getAdmin, notify, key = '', opened = false, available = false;
   let answers = new Map(), config = null, configError = false, loading = false, ready = false, failed = false;
   let saving = '', emailSaving = false, emailDraft = '', emailDirty = false, generation = 0;
   const lookup = (member, parade) => answers.get(member + ':' + parade);
-  const own = () => getMe?.()?.role === 'owner';
+  const own = () => getAdmin ? getAdmin() : getMe?.()?.role === 'owner';
   const missing = member => PARADES.filter(([id]) => lookup(member, id) !== true && lookup(member, id) !== false).length;
   const status = v => v === true ? 'Ja' : v === false ? 'Nee' : 'Open';
   const stateClass = v => v === true ? 'yes' : v === false ? 'no' : 'unanswered';
   const formatTime = v => v ? new Date(v).toLocaleString('nl-NL', {dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Amsterdam'}) : 'Nog niet';
 
   function configure(o) {
-    api = o.client; getMe = o.getMe; getMembers = o.getMembers; notify = o.notify;
+    api = o.client; getMe = o.getMe; getMembers = o.getMembers; getAdmin = o.isAdmin; notify = o.notify;
     key = ''; opened = false; generation++; loading = false; ready = false;
   }
 
@@ -29,7 +29,7 @@
     if (!api || !getMe()) return;
     available = opts.available;
     const nowOpen = available && opts.visible;
-    const identity = getMe().id + ':' + getMe().role;
+    const identity = getMe().id + ':' + getMe().role + ':' + own();
     const changed = key !== identity;
     if (changed) {
       key = identity; generation++; loading = false; ready = false; failed = false;
