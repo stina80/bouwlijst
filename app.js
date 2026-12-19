@@ -16,7 +16,7 @@ const I_CAM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 /* ---------- staat ---------- */
 let sb = null, me = null, live = false, loaded = false;
 let META = {}, TAGS = {}, FIGS = [], byId = {}, DRAW = null, drawUrl = '';
-let tasks = [], rev = {}, members = [], memList = [], msgs = [];
+let tasks = [], rev = {}, members = [], memList = [], msgs = [], tph = [], openT = null;
 let lastRead = 0, mto = new Set();
 try { lastRead = +localStorage.getItem('bouwlijst-read') || 0 } catch (e) {}
 let sel = '', tagF = '', stF = '', hideDone = false, editing = null, pf = '', upFor = null;
@@ -36,6 +36,7 @@ const list = id => id === 'alles' ? tasks : KIDS[id] ? tasks.filter(t => t.fig =
 const blockOfSel = () => KIDS[sel] ? sel : PARENT[sel] || '';
 const polys = f => String(f.poly || '').split('|').map(x => x.trim()).filter(Boolean);
 const area = f => f.box ? f.box[2] * f.box[3] : 0;
+const photosOf = t => { const r = isPend(t) ? rev[t.id] : null; return [...(t.photo ? [{path: t.photo, lab: 'Foto bij afvinken'}] : []), ...(r && r.photo ? [{path: r.photo, lab: 'Foto bij melding'}] : []), ...tph.filter(p => p.task_id === t.id)] };
 const noteKid = f => !!(PARENT[f.id] && byId[PARENT[f.id]] && byId[PARENT[f.id]].note);
 const cnt = a => [a.filter(t => t.done).length, a.length, a.filter(isPend).length];
 const byPerson = t => !pf || (pf === '-' ? !t.who : t.who === pf);
@@ -64,7 +65,7 @@ function showLb({html = '', title = '', text = '', buttons = []}) {
 }
 const hideLb = () => { $('#lb').hidden = true };
 $('#lb').addEventListener('click', e => { if (e.target.id === 'lb') hideLb() });
-addEventListener('keydown', e => { if (e.key === 'Escape') { hideLb(); $('#qrsheet').hidden = true; if (!$('#msgs').hidden) closeMsgs() } });
+addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (!$('#lb').hidden) { hideLb(); return } $('#qrsheet').hidden = true; if (!$('#msgs').hidden) closeMsgs(); if (!$('#td').hidden) closeTask() });
 
 /* ---------- opstarten en inloggen ---------- */
 async function boot() {
@@ -102,7 +103,7 @@ $('#logout').addEventListener('click', async () => {
 async function start(who) {
   me = who; $('#login').hidden = true; $('#app').hidden = false; $('#stats').hidden = false;
   $('#qrall').hidden = !isOwner(); $('#drawb').hidden = !isOwner();
-  await Promise.all([load('settings'), load('tasks'), load('reviews'), load('members'), load('messages')]);
+  await Promise.all([load('settings'), load('tasks'), load('reviews'), load('members'), load('messages'), load('task_photos')]);
   if (isOwner()) await loadMemList();
   loaded = true;
   const h = location.hash.slice(1); sel = byId[h] ? h : (byId[META.start] ? META.start : (FIGS[0] || ALL).id);
@@ -130,6 +131,7 @@ async function load(t) {
   if (t === 'tasks') { const {data, error} = await sb.from('tasks').select('*').order('sort'); if (!error) tasks = data || [] }
   if (t === 'reviews') { const {data, error} = await sb.from('reviews').select('*'); if (!error) rev = Object.fromEntries((data || []).map(r => [r.task_id, r])) }
   if (t === 'members') { const {data, error} = await sb.from('members').select('id,name,role').order('name'); if (!error) members = data || [] }
+  if (t === 'task_photos') { const {data, error} = await sb.from('task_photos').select('*').order('created_at'); if (!error) tph = data || [] }
   if (t === 'messages') { const {data, error} = await sb.from('messages').select('*').order('created_at', {ascending: false}).limit(200); if (!error) msgs = data || [] }
 }
 async function loadMemList() { const {data} = await sb.rpc('member_list'); memList = data || [] }
@@ -150,9 +152,9 @@ function later(t) {
 }
 function subscribe() {
   const ch = sb.channel('bouwlijst');
-  ['tasks', 'reviews', 'members', 'settings', 'messages'].forEach(t => ch.on('postgres_changes', {event: '*', schema: 'public', table: t}, () => later(t)));
+  ['tasks', 'reviews', 'members', 'settings', 'messages', 'task_photos'].forEach(t => ch.on('postgres_changes', {event: '*', schema: 'public', table: t}, () => later(t)));
   ch.subscribe(st => { live = st === 'SUBSCRIBED'; renderStatus() });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && loaded) ['tasks', 'reviews', 'members', 'settings', 'messages'].forEach(later) });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && loaded) ['tasks', 'reviews', 'members', 'settings', 'messages', 'task_photos'].forEach(later) });
 }
 
 /* ---------- vaste onderdelen (na laden van instellingen) ---------- */
@@ -248,7 +250,7 @@ function render() {
   if (af.dataset.h !== afh && document.activeElement !== af) { af.innerHTML = afh; af.dataset.h = afh; if (KIDS[sel]) af.value = sel }
   af.hidden = !afs.length;
   $('#at').placeholder = sel === 'alles' ? 'Nieuwe taak…' : `Nieuwe taak voor ${f.name}…`;
-  renderList(mine); renderCrew(); renderStatus();
+  renderList(mine); renderCrew(); renderStatus(); renderTask();
   signPhotos();
 }
 
@@ -264,7 +266,7 @@ function renderList(mine) {
     const g = tagOf(t.tag), fg = byId[t.fig], pd = isPend(t), r = pd ? rev[t.id] : null;
     const by = r ? (nameOf(r.member_id) || 'iemand') : '';
     const chk = own ? t.done : (t.done || pd), dis = (t.done && !own) || !mark;
-    const ph = pd && r.photo ? r.photo : t.photo || '';
+    const ph = (photosOf(t)[0] || {}).path || '';
     const wait = pd ? ` · <span class="wait">Wacht op akkoord (${esc(by)}${r.at ? ', ' + esc(fmtDate(r.at)) : ''})</span>` : '';
     const whoSel = own && crew.length ? `<select class="who" aria-label="Wie doet dit"><option value="">wie?</option>${crew.map(m => `<option value="${esc(m.id)}"${m.id === t.who ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select>` : '';
     const whoMeta = !whoSel && t.who && nameOf(t.who) ? ` · <b>${esc(nameOf(t.who))}</b>` : '';
@@ -272,7 +274,8 @@ function renderList(mine) {
       + (ph ? `<button class="pht" type="button" data-ph="${esc(ph)}" aria-label="Foto bekijken">${urls[ph] ? `<img src="${esc(urls[ph])}" alt="" loading="lazy">` : ''}</button>` : '')
       + (mark && !t.done ? `<button class="ib cam" type="button" aria-label="Foto toevoegen">${I_CAM}</button>` : '')
       + (own ? `<button class="ib e" type="button" aria-label="Bewerk taak">${I_ED}</button><button class="ib x" type="button" aria-label="Verwijder taak">${I_X}</button>` : '');
-    return `<li class="task${t.done ? ' done' : ''}${pd ? ' pend' : ''}" data-id="${esc(t.id)}"><label><input type="checkbox"${chk ? ' checked' : ''}${dis ? ' disabled' : ''} aria-label="${own ? 'Klaar' : 'Klaar voor accorderen'}"><span><span class="tx">${esc(t.text)}</span><span class="meta"><i class="dot" style="background:${esc(g.c)}"></i> ${esc(g.l)}${(sel === 'alles' || (KIDS[sel] && t.fig !== sel)) && fg ? ' · ' + esc(fg.name) : ''}${whoMeta}${wait}</span></span></label>${tail ? `<span class="tail">${tail}</span>` : ''}${own && pd ? '<span class="acts"><button class="ok" type="button">Akkoord</button><button class="no" type="button">Terug naar open</button></span>' : ''}</li>`;
+    const np = photosOf(t).length, ind = (np ? ` · <span class="ic">${I_CAM}${np}</span>` : '') + (t.notes ? ` · <span class="ic">${I_NOTE}</span>` : '');
+    return `<li class="task${t.done ? ' done' : ''}${pd ? ' pend' : ''}" data-id="${esc(t.id)}"><label class="ck"><input type="checkbox"${chk ? ' checked' : ''}${dis ? ' disabled' : ''} aria-label="${own ? 'Klaar' : 'Klaar voor accorderen'}: ${esc(t.text)}"></label><button class="tb" type="button" aria-label="Details van ${esc(t.text)}"><span class="tx">${esc(t.text)}</span><span class="meta"><i class="dot" style="background:${esc(g.c)}"></i> ${esc(g.l)}${(sel === 'alles' || (KIDS[sel] && t.fig !== sel)) && fg ? ' · ' + esc(fg.name) : ''}${whoMeta}${ind}${wait}</span></button>${tail ? `<span class="tail">${tail}</span>` : ''}${own && pd ? '<span class="acts"><button class="ok" type="button">Akkoord</button><button class="no" type="button">Terug naar open</button></span>' : ''}</li>`;
   }).join('');
   if (fid) { const li = [...el.children].find(x => x.dataset.id === fid); const tg = li && ((fcl && li.querySelector('.' + fcl)) || li.querySelector('input')); if (tg) tg.focus() }
 }
@@ -343,15 +346,18 @@ function renderStatus() {
 
 /* foto's: tijdelijke links ophalen voor wat in beeld is */
 let signing = false;
+function fillPhotos() { document.querySelectorAll('[data-ph]').forEach(b => { if (!b.classList.contains('broken') && !b.querySelector('img') && urls[b.dataset.ph]) { const i = document.createElement('img'); i.src = urls[b.dataset.ph]; i.alt = ''; i.loading = 'lazy'; b.prepend(i) } }) }
 async function signPhotos() {
+  fillPhotos();
   if (signing) return;
-  const need = [...new Set([...document.querySelectorAll('.pht')].map(b => b.dataset.ph).filter(p => p && !urls[p]))];
+  const need = [...new Set([...document.querySelectorAll('[data-ph]')].map(b => b.dataset.ph).filter(p => p && !urls[p]))];
   if (!need.length) return;
   signing = true;
   const {data} = await sb.storage.from(BUCKET).createSignedUrls(need, 60 * 60 * 12);
   (data || []).forEach(x => { if (x.signedUrl) urls[x.path] = x.signedUrl });
   signing = false;
-  document.querySelectorAll('.pht').forEach(b => { if (!b.classList.contains('broken') && !b.firstChild && urls[b.dataset.ph]) { const i = document.createElement('img'); i.src = urls[b.dataset.ph]; i.alt = ''; b.appendChild(i) } });
+  fillPhotos();
+  if ([...document.querySelectorAll('[data-ph]')].some(b => !urls[b.dataset.ph] && !need.includes(b.dataset.ph))) signPhotos();
 }
 
 /* ---------- schrijven ---------- */
@@ -374,10 +380,11 @@ const ops = {
   async reject(t) { if (await run(R().delete().eq('task_id', t.id))) later('reviews') },
   async add(o) { if (await run(T().insert(o))) later('tasks') },
   async edit(t, text) { if (await run(T().update({text}).eq('id', t.id))) later('tasks') },
+  async notes(t, v) { if (await run(T().update({notes: v || null}).eq('id', t.id), 'Notities opgeslagen')) later('tasks') },
   async who(t, w) { if (await run(T().update({who: w || null}).eq('id', t.id))) later('tasks') },
   async del(t) {
     const copy = {...t};
-    if (await run(T().delete().eq('id', t.id))) { later('tasks'); later('reviews'); toast('Taak verwijderd', async () => { const {id, fig, tag, text, done, done_at, who, photo, sort} = copy; if (await run(T().insert({id, fig, tag, text, done, done_at, who, photo, sort}))) later('tasks') }) }
+    if (await run(T().delete().eq('id', t.id))) { later('tasks'); later('reviews'); toast('Taak verwijderd', async () => { const {id, fig, tag, text, done, done_at, who, photo, sort, notes} = copy; if (await run(T().insert({id, fig, tag, text, done, done_at, who, photo, sort, notes}))) later('tasks') }) }
   }
 };
 
@@ -415,6 +422,80 @@ $('#dfile').addEventListener('change', async e => {
 const pickDrawing = () => { if (isOwner()) $('#dfile').click() };
 $('#drawb').addEventListener('click', () => showLb({title: 'Ontwerptekening', text: 'Upload een nieuwe versie van de tekening. De klikbare vlakken blijven op dezelfde plek staan, dus gebruik dezelfde opbouw en verhouding.', buttons: [{label: 'Nieuwe tekening kiezen', fn: () => { hideLb(); pickDrawing() }}]}));
 $('#noimg').addEventListener('click', e => { if (e.target.id === 'up1') pickDrawing() });
+
+/* ---------- taakdetail: notities en foto's ---------- */
+function openTask(id) { openT = id; $('#td').hidden = false; renderTask(true); }
+function closeTask() { openT = null; $('#td').hidden = true; }
+function stateText(t) {
+  if (t.done) return 'Klaar' + (t.done_at ? ' sinds ' + fmtDate(t.done_at) : '');
+  if (isPend(t)) { const r = rev[t.id]; return `Wacht op akkoord (${nameOf(r.member_id) || 'iemand'}${r.at ? ', ' + fmtDate(r.at) : ''})` }
+  return 'Open';
+}
+function renderTask(first) {
+  if (!openT) return;
+  const t = find(openT); if (!t) { closeTask(); return }
+  const ta = $('#tdn'); if (!first && ta && document.activeElement === ta) return;
+  const f = byId[t.fig], g = tagOf(t.tag), own = isOwner(), pd = isPend(t), ps = photosOf(t);
+  $('#tdfig').textContent = f ? f.name : 'Taak'; $('#tdfig').dataset.fig = f ? f.id : '';
+  const act = own ? (pd ? '<button class="btn" type="button" data-a="ok">Akkoord</button><button class="btn sec" type="button" data-a="no">Terug naar open</button>' : t.done ? '<button class="btn sec" type="button" data-a="reopen">Weer openzetten</button>' : '<button class="btn" type="button" data-a="ok">Klaar</button>')
+    : canMark() ? (t.done ? '' : pd ? '<button class="btn sec" type="button" data-a="mark">Melding intrekken</button>' : '<button class="btn" type="button" data-a="mark">Klaar voor accorderen</button>') : '';
+  const canDel = p => p.id && (own || (me && p.by === me.id));
+  $('#tdb').innerHTML = `<h2 class="tdt" id="tdt">${esc(t.text)}</h2>
+    <p class="tdm"><i class="dot" style="background:${esc(g.c)}"></i> ${esc(g.l)}${t.who && nameOf(t.who) ? ' · <b>' + esc(nameOf(t.who)) + '</b>' : ''} · ${esc(stateText(t))}</p>
+    ${act ? `<div class="tda">${act}</div>` : ''}
+    <h3 class="tdh">Notities</h3>
+    ${own ? `<textarea id="tdn" maxlength="2000" rows="4" placeholder="Waar ligt het, hoe moet het, waar moet je op letten…" aria-label="Notities"></textarea>` : t.notes ? `<p class="tdnote">${esc(t.notes)}</p>` : '<p class="small">Nog geen notities.</p>'}
+    <h3 class="tdh">Foto's${ps.length ? ` (${ps.length})` : ''}</h3>
+    ${ps.length ? `<div class="tdg">${ps.map((p, i) => `<div class="tdp"><button class="tph" type="button" data-i="${i}" data-ph="${esc(p.path)}" aria-label="Foto ${i + 1} groot bekijken"></button>${canDel(p) ? `<button class="tpx" type="button" data-del="${esc(p.id)}" aria-label="Foto verwijderen">${I_X}</button>` : ''}<small>${esc(p.lab || [nameOf(p.by), p.created_at ? fmtDate(p.created_at) : ''].filter(Boolean).join(', '))}</small></div>`).join('')}</div>` : '<p class="small">Nog geen foto\'s. Voeg een foto toe van hoe het er nu bij staat, of een schets.</p>'}
+    ${canMark() ? `<button class="btn sec tdadd" type="button" id="tdadd">${I_CAM}<span>Foto's toevoegen</span></button>` : ''}`;
+  const n = $('#tdn'); if (n) n.value = t.notes || '';
+  signPhotos();
+}
+function showPhoto(t, i) {
+  const ps = photosOf(t), p = ps[i]; if (!p) return; const u = urls[p.path];
+  showLb({html: u ? `<img src="${esc(u)}" alt="">` : '', title: t.text, text: `Foto ${i + 1} van ${ps.length}` + (p.lab ? ' · ' + p.lab : ''),
+    buttons: ps.length > 1 ? [{label: 'Vorige', sec: true, fn: () => showPhoto(t, (i - 1 + ps.length) % ps.length)}, {label: 'Volgende', fn: () => showPhoto(t, (i + 1) % ps.length)}] : []});
+}
+$('#tdx').addEventListener('click', closeTask);
+$('#td').addEventListener('error', e => { if (e.target.tagName === 'IMG') { const b = e.target.closest('.tph'); if (b) { b.classList.add('broken'); e.target.remove() } } }, true);
+$('#td').addEventListener('click', async e => {
+  if (e.target.id === 'td') { closeTask(); return }
+  const t = openT && find(openT); if (!t) return;
+  if (e.target.closest('#tdfig')) { const id = $('#tdfig').dataset.fig; closeTask(); if (id) select(id, {scroll: true}); return }
+  const ph = e.target.closest('.tph'); if (ph) { showPhoto(t, +ph.dataset.i); return }
+  const del = e.target.closest('[data-del]');
+  if (del) {
+    const p = tph.find(x => x.id === del.dataset.del); if (!p) return;
+    if (await run(sb.from('task_photos').delete().eq('id', p.id), 'Foto verwijderd')) {
+      tph = tph.filter(x => x.id !== p.id);
+      if (isOwner() && !tph.some(x => x.path === p.path) && !tasks.some(x => x.photo === p.path)) sb.storage.from(BUCKET).remove([p.path]);
+      later('task_photos'); renderTask(true); render();
+    }
+    return;
+  }
+  if (e.target.closest('#tdadd')) { if (canMark()) $('#tdfile').click(); return }
+  const a = e.target.closest('[data-a]'); if (!a) return;
+  const k = a.dataset.a;
+  if (k === 'mark' && canMark()) ops.mark(t);
+  if (!isOwner()) return;
+  if (k === 'ok') ops.approve(t); else if (k === 'no') ops.reject(t); else if (k === 'reopen') ops.reopen(t);
+});
+$('#td').addEventListener('change', e => { if (e.target.id === 'tdn' && isOwner()) { const t = find(openT), v = e.target.value.trim(); if (t && v !== (t.notes || '')) ops.notes(t, v.slice(0, 2000)) } });
+$('#tdfile').addEventListener('change', async e => {
+  const files = [...(e.target.files || [])], t = openT && find(openT); e.target.value = '';
+  if (!files.length || !t || !canMark()) return;
+  let ok = 0;
+  for (const [i, file] of files.entries()) {
+    toast(files.length > 1 ? `Foto ${i + 1} van ${files.length} uploaden…` : 'Foto uploaden…');
+    const s = await shrink(file, 1600); if (!s) continue;
+    const path = `photos/${uid()}.jpg`;
+    const up = await sb.storage.from(BUCKET).upload(path, s.blob, {contentType: 'image/jpeg', upsert: false});
+    if (up.error) continue;
+    const {error} = await sb.from('task_photos').insert({task_id: t.id, path}); if (!error) ok++;
+  }
+  toast(ok === files.length ? (ok > 1 ? `${ok} foto's toegevoegd` : 'Foto toegevoegd') : `${ok} van ${files.length} foto's toegevoegd. Probeer de rest nog eens.`);
+  await load('task_photos'); render();
+});
 
 /* ---------- QR-codes ---------- */
 function qrSvg(url) {
@@ -497,7 +578,7 @@ L.addEventListener('change', e => {
 L.addEventListener('click', e => {
   const li = e.target.closest('.task'); if (!li) return; const t = find(li.dataset.id); if (!t) return;
   const ph = e.target.closest('.pht');
-  if (ph) { const u = urls[ph.dataset.ph]; if (u) showLb({html: `<img src="${esc(u)}" alt="">`, title: t.text, text: isPend(t) ? 'Gemeld als klaar voor accorderen' : 'Foto bij deze taak'}); return }
+  if (ph || e.target.closest('.tb')) { openTask(t.id); return }
   if (e.target.closest('.cam')) { if (canMark()) { upFor = t.id; $('#file').click() } return }
   if (!isOwner()) return;
   if (e.target.closest('.ok')) ops.approve(t);
