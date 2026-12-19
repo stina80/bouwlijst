@@ -26,11 +26,15 @@ const ALL = {id: 'alles', n: 0, name: 'Alle figuren', blurb: 'Alle taken van de 
 const W = () => META.w || 1326, H = () => META.h || 529;
 const dbox = () => DRAW && Array.isArray(DRAW.box) && DRAW.box.length === 4 ? DRAW.box : [0, 0, W(), H()];
 
-const isOwner = () => me && me.role === 'owner';
-const canMark = () => me && (me.role === 'owner' || me.role === 'crew');
+const myPerms = () => !me ? [] : Array.isArray(me.perms) ? me.perms : me.role === 'owner' ? ['admin'] : me.role === 'crew' ? ['melden', 'checken'] : [];
+const has = p => myPerms().includes('admin') || myPerms().includes(p);
+const isOwner = () => has('admin');
+const canMark = () => has('melden'), canChk = () => has('checken'), canEdit = () => has('taken');
 const tagOf = t => Object.hasOwn(TAGS, t) ? TAGS[t] : {l: 'Overig', c: '#8a8a8a'};
 const nameOf = id => (members.find(m => m.id === id) || {}).name || '';
 const isPend = t => !t.done && Object.hasOwn(rev, t.id);
+const myReport = t => isPend(t) && me && rev[t.id].member_id === me.id;
+const canCheck = t => isPend(t) && canChk() && !myReport(t);
 let KIDS = {}, PARENT = {};
 const list = id => id === 'alles' ? tasks : KIDS[id] ? tasks.filter(t => t.fig === id || KIDS[id].includes(t.fig)) : tasks.filter(t => t.fig === id);
 const blockOfSel = () => KIDS[sel] ? sel : PARENT[sel] || '';
@@ -145,7 +149,7 @@ function later(t) {
     if (ts.includes('members')) {
       const w = await sb.rpc('whoami');
       if (!w.data) { showLogin('Je toegang is ingetrokken of je code is vernieuwd. Vraag de eigenaar om een nieuwe code.'); return }
-      me = w.data; if (isOwner()) await loadMemList();
+      me = w.data; $('#qrall').hidden = !isOwner(); $('#drawb').hidden = !isOwner(); if (isOwner()) await loadMemList();
     }
     render();
   }, 250);
@@ -186,7 +190,7 @@ function setupStatic() {
   const tg = Object.entries(TAGS);
   $('#trows').innerHTML = tg.map(([k, t]) => `<button class="row" type="button" data-tag="${esc(k)}"><span class="n d" style="background:${esc(t.c)}"></span><span class="nm">${esc(t.l)}</span><span class="ct" data-c>–</span><span class="bar"><i style="background:${esc(t.c)}"></i><b></b></span></button>`).join('');
   $('#tools').innerHTML = `<button class="tg" type="button" data-tag="">Alle soorten</button>` + tg.map(([k, t]) => `<button class="tg" type="button" data-tag="${esc(k)}"><i class="dot" style="background:${esc(t.c)}"></i>${esc(t.l)}</button>`).join('');
-  $('#tools2').innerHTML = `<button class="tg" type="button" id="mine" hidden><span>Mijn taken</span></button><label id="pfl" hidden>Taken van <select id="pf"></select></label><button class="tg" type="button" id="st"><i class="dot" style="background:var(--gold)"></i><span>Te accorderen</span></button><button class="tg hd" type="button" id="hd" aria-pressed="false">Verberg klaar</button>`;
+  $('#tools2').innerHTML = `<button class="tg" type="button" id="mine" hidden><span>Mijn taken</span></button><label id="pfl" hidden>Taken van <select id="pf"></select></label><button class="tg" type="button" id="st"><i class="dot" style="background:var(--gold)"></i><span>Te checken</span></button><button class="tg hd" type="button" id="hd" aria-pressed="false">Verberg klaar</button>`;
   $('#ag').innerHTML = tg.map(([k, t]) => `<option value="${esc(k)}">${esc(t.l)}</option>`).join('');
   if (Object.hasOwn(TAGS, 'constructie')) $('#ag').value = 'constructie';
   $('#pf').addEventListener('change', e => { pf = e.target.value; try { localStorage.setItem('bouwlijst-pf', pf) } catch (err) {} render() });
@@ -205,7 +209,7 @@ function forecast() {
   fc.classList.remove('ok');
   if (!n) { fc.textContent = 'Nog geen taken.'; return }
   if (!open) { fc.classList.add('ok'); fc.innerHTML = '<b>Alles is klaar.</b> Tijd voor een biertje.'; return }
-  if (rec.length < 3) { fc.innerHTML = `Nog <b>${open}</b> taken in ${left} dagen. Na een paar geaccordeerde taken zie je hier wanneer je op dit tempo klaar bent.`; return }
+  if (rec.length < 3) { fc.innerHTML = `Nog <b>${open}</b> taken in ${left} dagen. Na een paar afgeronde taken zie je hier wanneer je op dit tempo klaar bent.`; return }
   const dl = deadline(), end = new Date(today().getTime() + Math.ceil(open / (rate / 7)) * 864e5), diff = dl ? Math.round((dl - end) / 864e5) : 0;
   fc.classList.toggle('ok', diff >= 0);
   fc.innerHTML = `Op dit tempo klaar rond <b>${esc(fmtDate(end))}</b>: ` + (diff >= 0 ? `${diff} dagen vóór ${esc(META.deadlineLabel || 'de deadline')}.` : `${-diff} dagen te laat. Er moet een tandje bij.`);
@@ -231,10 +235,10 @@ function render() {
   $('#pth').outerHTML = thumb(f).replace('<span class="th', '<span id="pth" class="th');
   $('#pname').textContent = f.name; $('#pblurb').textContent = f.blurb || '';
   const mine = list(sel), [d, n, p] = cnt(mine);
-  $('#pcount').textContent = n ? `${d} van ${n} klaar` + (p ? `, ${p} te accorderen` : '') : 'Nog geen taken';
+  $('#pcount').textContent = n ? `${d} van ${n} klaar` + (p ? `, ${p} te checken` : '') : 'Nog geen taken';
   $('#ppct').textContent = n ? pct(d, n) + '%' : ''; setBar($('#pbar').parentNode, d, p, n);
   document.querySelectorAll('#tools .tg').forEach(b => { const k = b.dataset.tag; b.classList.toggle('on', k === tagF); b.hidden = k && k !== tagF && !mine.some(t => t.tag === k) });
-  const st = $('#st'); st.classList.toggle('on', !!stF); st.hidden = !p && !stF; st.querySelector('span').textContent = `Te accorderen (${p})`;
+  const st = $('#st'); st.classList.toggle('on', !!stF); st.hidden = !p && !stF; st.querySelector('span').textContent = `Te checken (${p})`;
   $('#hd').classList.toggle('on', hideDone); $('#hd').setAttribute('aria-pressed', hideDone);
   const crew = members.filter(m => m.role !== 'viewer');
   if (pf && pf !== '-' && !crew.some(m => m.id === pf)) pf = '';
@@ -246,7 +250,7 @@ function render() {
   mb.hidden = !tasks.some(t => t.who === me.id) && pf !== me.id; mb.classList.toggle('on', pf === me.id);
   mb.querySelector('span').textContent = `Mijn taken (${myOpen} open)`;
   renderPeople(crew); renderMsgBadge();
-  $('#add').hidden = !isOwner(); const afs = sel === 'alles' ? FIGS : KIDS[sel] ? [byId[sel], ...KIDS[sel].map(k => byId[k])] : [], af = $('#af'), afh = afs.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
+  $('#add').hidden = !canEdit(); const afs = sel === 'alles' ? FIGS : KIDS[sel] ? [byId[sel], ...KIDS[sel].map(k => byId[k])] : [], af = $('#af'), afh = afs.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
   if (af.dataset.h !== afh && document.activeElement !== af) { af.innerHTML = afh; af.dataset.h = afh; if (KIDS[sel]) af.value = sel }
   af.hidden = !afs.length;
   $('#at').placeholder = sel === 'alles' ? 'Nieuwe taak…' : `Nieuwe taak voor ${f.name}…`;
@@ -259,23 +263,23 @@ function renderList(mine) {
   const el = $('#list');
   if (!tasks.length) { el.innerHTML = '<li class="empty">De lijst is nog leeg.</li>'; return }
   const vis = mine.filter(t => (!tagF || t.tag === tagF) && (!stF || isPend(t)) && !(hideDone && t.done) && byPerson(t));
-  if (!vis.length) { el.innerHTML = `<li class="empty">${stF ? 'Niets te accorderen.' : pf ? 'Geen taken voor deze persoon hier.' : mine.length && mine.every(t => t.done) ? 'Alles van deze figuur is klaar.' : 'Geen taken met dit filter.'}</li>`; return }
+  if (!vis.length) { el.innerHTML = `<li class="empty">${stF ? 'Niets te checken.' : pf ? 'Geen taken voor deze persoon hier.' : mine.length && mine.every(t => t.done) ? 'Alles van deze figuur is klaar.' : 'Geen taken met dit filter.'}</li>`; return }
   const a = document.activeElement, fid = a && a.closest && a.closest('.task') ? a.closest('.task').dataset.id : null, fcl = a && typeof a.className === 'string' ? a.className.split(' ')[0] : '';
-  const own = isOwner(), mark = canMark(), crew = members.filter(m => m.role !== 'viewer');
+  const own = canEdit(), mark = canMark(), chk2 = canChk(), crew = members.filter(m => m.role !== 'viewer');
   el.innerHTML = vis.map(t => {
     const g = tagOf(t.tag), fg = byId[t.fig], pd = isPend(t), r = pd ? rev[t.id] : null;
     const by = r ? (nameOf(r.member_id) || 'iemand') : '';
-    const chk = own ? t.done : (t.done || pd), dis = (t.done && !own) || !mark;
+    const chk = t.done || pd, mine2 = pd && me && r.member_id === me.id, dis = t.done ? !own : pd ? !mine2 : !mark;
     const ph = (photosOf(t)[0] || {}).path || '';
-    const wait = pd ? ` · <span class="wait">Wacht op akkoord (${esc(by)}${r.at ? ', ' + esc(fmtDate(r.at)) : ''})</span>` : '';
+    const wait = pd ? ` · <span class="wait">${mine2 ? 'Jij meldde klaar' : 'Klaar gemeld door ' + esc(by)}${r.at ? ', ' + esc(fmtDate(r.at)) : ''} · wacht op check</span>` : t.done && t.done_by ? ` · <span class="chk">${esc(nameOf(t.done_by) || 'iemand')} ✓ ${esc(nameOf(t.checked_by) || 'iemand')}</span>` : '';
     const whoSel = own && crew.length ? `<select class="who" aria-label="Wie doet dit"><option value="">wie?</option>${crew.map(m => `<option value="${esc(m.id)}"${m.id === t.who ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select>` : '';
     const whoMeta = !whoSel && t.who && nameOf(t.who) ? ` · <b>${esc(nameOf(t.who))}</b>` : '';
     const tail = whoSel
       + (ph ? `<button class="pht" type="button" data-ph="${esc(ph)}" aria-label="Foto bekijken">${urls[ph] ? `<img src="${esc(urls[ph])}" alt="" loading="lazy">` : ''}</button>` : '')
-      + (mark && !t.done ? `<button class="ib cam" type="button" aria-label="Foto toevoegen">${I_CAM}</button>` : '')
+      + (mark && !t.done && (!pd || mine2) ? `<button class="ib cam" type="button" aria-label="Foto toevoegen">${I_CAM}</button>` : '')
       + (own ? `<button class="ib e" type="button" aria-label="Bewerk taak">${I_ED}</button><button class="ib x" type="button" aria-label="Verwijder taak">${I_X}</button>` : '');
     const np = photosOf(t).length, ind = (np ? ` · <span class="ic">${I_CAM}${np}</span>` : '') + (t.notes ? ` · <span class="ic">${I_NOTE}</span>` : '');
-    return `<li class="task${t.done ? ' done' : ''}${pd ? ' pend' : ''}" data-id="${esc(t.id)}"><label class="ck"><input type="checkbox"${chk ? ' checked' : ''}${dis ? ' disabled' : ''} aria-label="${own ? 'Klaar' : 'Klaar voor accorderen'}: ${esc(t.text)}"></label><button class="tb" type="button" aria-label="Details van ${esc(t.text)}"><span class="tx">${esc(t.text)}</span><span class="meta"><i class="dot" style="background:${esc(g.c)}"></i> ${esc(g.l)}${(sel === 'alles' || (KIDS[sel] && t.fig !== sel)) && fg ? ' · ' + esc(fg.name) : ''}${whoMeta}${ind}${wait}</span></button>${tail ? `<span class="tail">${tail}</span>` : ''}${own && pd ? '<span class="acts"><button class="ok" type="button">Akkoord</button><button class="no" type="button">Terug naar open</button></span>' : ''}</li>`;
+    return `<li class="task${t.done ? ' done' : ''}${pd ? ' pend' : ''}" data-id="${esc(t.id)}"><label class="ck"><input type="checkbox"${chk ? ' checked' : ''}${dis ? ' disabled' : ''} aria-label="Klaar: ${esc(t.text)}"></label><button class="tb" type="button" aria-label="Details van ${esc(t.text)}"><span class="tx">${esc(t.text)}</span><span class="meta"><i class="dot" style="background:${esc(g.c)}"></i> ${esc(g.l)}${(sel === 'alles' || (KIDS[sel] && t.fig !== sel)) && fg ? ' · ' + esc(fg.name) : ''}${whoMeta}${ind}${wait}</span></button>${tail ? `<span class="tail">${tail}</span>` : ''}${pd && chk2 && !mine2 ? '<span class="acts"><button class="ok" type="button">Good to go</button><button class="no" type="button">Nog niet</button></span>' : ''}</li>`;
   }).join('');
   if (fid) { const li = [...el.children].find(x => x.dataset.id === fid); const tg = li && ((fcl && li.querySelector('.' + fcl)) || li.querySelector('input')); if (tg) tg.focus() }
 }
@@ -334,13 +338,17 @@ $('#mlist').addEventListener('click', async e => {
   if (a.dataset.a === 'del' && await run(sb.from('messages').delete().eq('id', m.id), 'Bericht verwijderd')) { await load('messages'); renderMsgs(); renderMsgBadge() }
 });
 
+const PERMS = [['melden', 'Afvinken'], ['checken', 'Checken'], ['taken', 'Taken beheren'], ['admin', 'Admin']];
 function renderCrew() {
   const box = $('#crewbox'); box.hidden = !isOwner(); if (box.hidden) return;
-  $('#mems').innerHTML = memList.map(m => `<div class="mem" data-id="${esc(m.id)}"><b>${esc(m.name)}</b><span class="rl">${m.role === 'owner' ? 'eigenaar' : m.role === 'crew' ? 'ploeg' : 'kijker'} · ${Number(m.devices) || 0} apparaat${Number(m.devices) === 1 ? '' : 'en'}</span><span class="mb"><button type="button" data-a="inv">Uitnodiging</button>${m.role === 'owner' ? '' : `<button type="button" data-a="role">${m.role === 'crew' ? 'Maak kijker' : 'Maak ploeg'}</button><button type="button" data-a="code">Nieuwe code</button><button type="button" data-a="del">Verwijderen</button>`}</span></div>`).join('');
+  $('#mems').innerHTML = memList.map(m => { const ps = m.perms || [], adm = ps.includes('admin'), self = me && m.id === me.id;
+    return `<div class="mem" data-id="${esc(m.id)}"><b>${esc(m.name)}${self ? ' (jij)' : ''}</b><span class="rl">${Number(m.devices) || 0} apparaat${Number(m.devices) === 1 ? '' : 'en'}</span>
+      <div class="pm" role="group" aria-label="Rechten van ${esc(m.name)}">${PERMS.map(([k, l]) => `<label class="pc${k === 'admin' ? ' adm' : ''}"><input type="checkbox" data-p="${k}"${ps.includes(k) || (adm && k !== 'admin') ? ' checked' : ''}${adm && k !== 'admin' ? ' disabled' : ''}><span>${l}</span></label>`).join('')}</div>
+      <span class="mb"><button type="button" data-a="inv">Uitnodiging</button><button type="button" data-a="code">Nieuwe code</button>${self ? '' : '<button type="button" data-a="del">Verwijderen</button>'}</span></div>` }).join('');
 }
 function renderStatus() {
   const se = $('#status'); if (!se || !me) return;
-  const msg = !loaded ? 'Laden…' : isOwner() ? 'Jij bent eigenaar: jij zet taken op klaar en accordeert meldingen.' : canMark() ? `Hoi ${me.name}! Vink een taak af of stuur een foto om hem te melden als klaar voor accorderen.` : `Hoi ${me.name}, je kunt meekijken.`;
+  const msg = !loaded ? 'Laden…' : canMark() ? `Hoi ${me.name}! Vink af wat jij gedaan hebt. Daarna checkt iemand anders het met Good to go.` : canChk() ? `Hoi ${me.name}! Je kunt werk van anderen checken met Good to go.` : canEdit() ? `Hoi ${me.name}! Je kunt taken toevoegen en bewerken.` : `Hoi ${me.name}, je kunt meekijken.`;
   se.classList.toggle('live', live); se.querySelector('span').textContent = msg + (live ? '' : ' (live bijwerken maakt verbinding…)');
 }
 
@@ -371,12 +379,12 @@ async function run(q, okMsg) {
 const T = () => sb.from('tasks'), R = () => sb.from('reviews');
 const ops = {
   async mark(t) { const ok = Object.hasOwn(rev, t.id) ? await run(R().delete().eq('task_id', t.id)) : await run(R().insert({task_id: t.id})); if (ok) later('reviews'); else render() },
-  async approve(t) {
-    const r = Object.hasOwn(rev, t.id) ? rev[t.id] : null, o = {done: true, done_at: new Date().toISOString()};
-    if (r && r.photo) o.photo = r.photo;
-    if (await run(T().update(o).eq('id', t.id))) { if (r) await run(R().delete().eq('task_id', t.id)); later('tasks'); later('reviews'); toast('Geaccordeerd', () => ops.reopen(t)) } else render();
+  async check(t) {
+    if (!canCheck(t)) { toast(myReport(t) ? 'Je eigen melding moet door iemand anders gecheckt worden.' : 'Deze taak is nog niet klaar gemeld.'); render(); return }
+    if (await run(sb.rpc('check_task', {p_task: t.id}))) { later('tasks'); later('reviews'); toast('Good to go!', () => ops.uncheck(t)) } else render();
   },
-  async reopen(t) { if (await run(T().update({done: false, done_at: null}).eq('id', t.id))) later('tasks'); else render() },
+  async uncheck(t) { if (await run(sb.rpc('uncheck_task', {p_task: t.id}))) { later('tasks'); later('reviews') } else render() },
+  async reopen(t) { if (await run(T().update({done: false, done_at: null, done_by: null, checked_by: null}).eq('id', t.id))) later('tasks'); else render() },
   async reject(t) { if (await run(R().delete().eq('task_id', t.id))) later('reviews') },
   async add(o) { if (await run(T().insert(o))) later('tasks') },
   async edit(t, text) { if (await run(T().update({text}).eq('id', t.id))) later('tasks') },
@@ -384,7 +392,7 @@ const ops = {
   async who(t, w) { if (await run(T().update({who: w || null}).eq('id', t.id))) later('tasks') },
   async del(t) {
     const copy = {...t};
-    if (await run(T().delete().eq('id', t.id))) { later('tasks'); later('reviews'); toast('Taak verwijderd', async () => { const {id, fig, tag, text, done, done_at, who, photo, sort, notes} = copy; if (await run(T().insert({id, fig, tag, text, done, done_at, who, photo, sort, notes}))) later('tasks') }) }
+    if (await run(T().delete().eq('id', t.id))) { later('tasks'); later('reviews'); toast('Taak verwijderd', async () => { const {id, fig, tag, text, done, done_at, who, photo, sort, notes, done_by, checked_by} = copy; if (await run(T().insert({id, fig, tag, text, done, done_at, who, photo, sort, notes, done_by, checked_by}))) later('tasks') }) }
   }
 };
 
@@ -406,8 +414,7 @@ $('#file').addEventListener('change', async e => {
   const path = `photos/${uid()}.jpg`;
   const up = await sb.storage.from(BUCKET).upload(path, s.blob, {contentType: 'image/jpeg', upsert: false});
   if (up.error) { toast('Uploaden lukte niet. Probeer het nog eens.'); return }
-  if (isOwner()) { if (await run(T().update({photo: path}).eq('id', t.id), 'Foto toegevoegd')) later('tasks') }
-  else if (await run(R().upsert({task_id: t.id, photo: path}), 'Foto toegevoegd: gemeld als klaar voor accorderen')) later('reviews');
+  if (await run(R().upsert({task_id: t.id, photo: path}), isPend(t) ? 'Foto toegevoegd aan je melding' : 'Foto toegevoegd: klaar gemeld, wacht op check')) later('reviews');
 });
 /* tekening (eigenaar) */
 $('#dfile').addEventListener('change', async e => {
@@ -427,19 +434,20 @@ $('#noimg').addEventListener('click', e => { if (e.target.id === 'up1') pickDraw
 function openTask(id) { openT = id; $('#td').hidden = false; renderTask(true); }
 function closeTask() { openT = null; $('#td').hidden = true; }
 function stateText(t) {
-  if (t.done) return 'Klaar' + (t.done_at ? ' sinds ' + fmtDate(t.done_at) : '');
-  if (isPend(t)) { const r = rev[t.id]; return `Wacht op akkoord (${nameOf(r.member_id) || 'iemand'}${r.at ? ', ' + fmtDate(r.at) : ''})` }
+  if (t.done) return 'Klaar' + (t.done_at ? ' sinds ' + fmtDate(t.done_at) : '') + (t.done_by ? ` · gedaan door ${nameOf(t.done_by) || 'iemand'}, gecheckt door ${nameOf(t.checked_by) || 'iemand'}` : '');
+  if (isPend(t)) { const r = rev[t.id]; return `${myReport(t) ? 'Jij meldde klaar' : 'Klaar gemeld door ' + (nameOf(r.member_id) || 'iemand')}${r.at ? ', ' + fmtDate(r.at) : ''} · wacht op check door een ander` }
   return 'Open';
 }
 function renderTask(first) {
   if (!openT) return;
   const t = find(openT); if (!t) { closeTask(); return }
   const ta = $('#tdn'); if (!first && ta && document.activeElement === ta) return;
-  const f = byId[t.fig], g = tagOf(t.tag), own = isOwner(), pd = isPend(t), ps = photosOf(t);
+  const f = byId[t.fig], g = tagOf(t.tag), own = canEdit(), pd = isPend(t), ps = photosOf(t);
   $('#tdfig').textContent = f ? f.name : 'Taak'; $('#tdfig').dataset.fig = f ? f.id : '';
-  const act = own ? (pd ? '<button class="btn" type="button" data-a="ok">Akkoord</button><button class="btn sec" type="button" data-a="no">Terug naar open</button>' : t.done ? '<button class="btn sec" type="button" data-a="reopen">Weer openzetten</button>' : '<button class="btn" type="button" data-a="ok">Klaar</button>')
-    : canMark() ? (t.done ? '' : pd ? '<button class="btn sec" type="button" data-a="mark">Melding intrekken</button>' : '<button class="btn" type="button" data-a="mark">Klaar voor accorderen</button>') : '';
-  const canDel = p => p.id && (own || (me && p.by === me.id));
+  const act = t.done ? (own ? '<button class="btn sec" type="button" data-a="reopen">Weer openzetten</button>' : '')
+    : pd ? (canCheck(t) ? '<button class="btn" type="button" data-a="ok">Good to go</button><button class="btn sec" type="button" data-a="no">Nog niet</button>' : myReport(t) ? '<button class="btn sec" type="button" data-a="mark">Melding intrekken</button>' : '')
+    : canMark() ? '<button class="btn" type="button" data-a="mark">Klaar, ik heb het gedaan</button>' : '';
+  const canDel = p => p.id && (canEdit() || (me && p.by === me.id));
   $('#tdb').innerHTML = `<h2 class="tdt" id="tdt">${esc(t.text)}</h2>
     <p class="tdm"><i class="dot" style="background:${esc(g.c)}"></i> ${esc(g.l)}${t.who && nameOf(t.who) ? ' · <b>' + esc(nameOf(t.who)) + '</b>' : ''} · ${esc(stateText(t))}</p>
     ${act ? `<div class="tda">${act}</div>` : ''}
@@ -447,7 +455,7 @@ function renderTask(first) {
     ${own ? `<textarea id="tdn" maxlength="2000" rows="4" placeholder="Waar ligt het, hoe moet het, waar moet je op letten…" aria-label="Notities"></textarea>` : t.notes ? `<p class="tdnote">${esc(t.notes)}</p>` : '<p class="small">Nog geen notities.</p>'}
     <h3 class="tdh">Foto's${ps.length ? ` (${ps.length})` : ''}</h3>
     ${ps.length ? `<div class="tdg">${ps.map((p, i) => `<div class="tdp"><button class="tph" type="button" data-i="${i}" data-ph="${esc(p.path)}" aria-label="Foto ${i + 1} groot bekijken"></button>${canDel(p) ? `<button class="tpx" type="button" data-del="${esc(p.id)}" aria-label="Foto verwijderen">${I_X}</button>` : ''}<small>${esc(p.lab || [nameOf(p.by), p.created_at ? fmtDate(p.created_at) : ''].filter(Boolean).join(', '))}</small></div>`).join('')}</div>` : '<p class="small">Nog geen foto\'s. Voeg een foto toe van hoe het er nu bij staat, of een schets.</p>'}
-    ${canMark() ? `<button class="btn sec tdadd" type="button" id="tdadd">${I_CAM}<span>Foto's toevoegen</span></button>` : ''}`;
+    ${canMark() || canEdit() ? `<button class="btn sec tdadd" type="button" id="tdadd">${I_CAM}<span>Foto's toevoegen</span></button>` : ''}`;
   const n = $('#tdn'); if (n) n.value = t.notes || '';
   signPhotos();
 }
@@ -473,17 +481,18 @@ $('#td').addEventListener('click', async e => {
     }
     return;
   }
-  if (e.target.closest('#tdadd')) { if (canMark()) $('#tdfile').click(); return }
+  if (e.target.closest('#tdadd')) { if (canMark() || canEdit()) $('#tdfile').click(); return }
   const a = e.target.closest('[data-a]'); if (!a) return;
   const k = a.dataset.a;
-  if (k === 'mark' && canMark()) ops.mark(t);
-  if (!isOwner()) return;
-  if (k === 'ok') ops.approve(t); else if (k === 'no') ops.reject(t); else if (k === 'reopen') ops.reopen(t);
+  if (k === 'mark' && canMark() && (!isPend(t) || myReport(t))) ops.mark(t);
+  else if (k === 'ok') ops.check(t);
+  else if (k === 'no' && canCheck(t)) ops.reject(t);
+  else if (k === 'reopen' && canEdit()) ops.reopen(t);
 });
-$('#td').addEventListener('change', e => { if (e.target.id === 'tdn' && isOwner()) { const t = find(openT), v = e.target.value.trim(); if (t && v !== (t.notes || '')) ops.notes(t, v.slice(0, 2000)) } });
+$('#td').addEventListener('change', e => { if (e.target.id === 'tdn' && canEdit()) { const t = find(openT), v = e.target.value.trim(); if (t && v !== (t.notes || '')) ops.notes(t, v.slice(0, 2000)) } });
 $('#tdfile').addEventListener('change', async e => {
   const files = [...(e.target.files || [])], t = openT && find(openT); e.target.value = '';
-  if (!files.length || !t || !canMark()) return;
+  if (!files.length || !t || !(canMark() || canEdit())) return;
   let ok = 0;
   for (const [i, file] of files.entries()) {
     toast(files.length > 1 ? `Foto ${i + 1} van ${files.length} uploaden…` : 'Foto uploaden…');
@@ -530,13 +539,23 @@ $('#mems').addEventListener('click', async e => {
   const m = memList.find(x => x.id === b.closest('.mem').dataset.id); if (!m) return;
   const a = b.dataset.a;
   if (a === 'inv') invite(m);
-  if (a === 'role') { if (await run(sb.rpc('update_member', {p_id: m.id, p_name: m.name, p_role: m.role === 'crew' ? 'viewer' : 'crew'}))) { await loadMemList(); later('members') } }
   if (a === 'code') showLb({title: `Nieuwe code voor ${m.name}?`, text: 'De oude code en link werken dan niet meer, en de apparaten van deze persoon worden uitgelogd.', buttons: [{label: 'Ja, nieuwe code', fn: async () => { hideLb(); if (await run(sb.rpc('new_code', {p_id: m.id}))) { await loadMemList(); renderCrew(); invite(memList.find(x => x.id === m.id) || m) } }}]});
   if (a === 'del') showLb({title: `${m.name} verwijderen?`, text: 'Deze persoon kan daarna niet meer inloggen. Taken die aan hem of haar hingen, worden “niemand toegewezen”.', buttons: [{label: 'Verwijderen', fn: async () => { hideLb(); if (await run(sb.rpc('remove_member', {p_id: m.id}), `${m.name} verwijderd`)) { await loadMemList(); later('members'); later('tasks') } }}]});
 });
+$('#mems').addEventListener('change', async e => {
+  const cb = e.target.closest('input[data-p]'); if (!cb || !isOwner()) return;
+  const row = cb.closest('.mem'), m = memList.find(x => x.id === row.dataset.id); if (!m) return;
+  let ps = [...row.querySelectorAll('input[data-p]')].filter(x => x.checked && !x.disabled).map(x => x.dataset.p);
+  if (ps.includes('admin')) ps = ['admin', 'taken', 'melden', 'checken'];
+  const {error} = await sb.rpc('set_perms', {p_id: m.id, p_perms: ps});
+  if (error) toast(/admin/.test(error.message || '') ? 'Er moet minstens één admin blijven.' : 'Opslaan lukte niet.');
+  else toast(`Rechten van ${m.name} bijgewerkt`);
+  await loadMemList(); renderCrew(); later('members');
+});
 $('#madd').addEventListener('submit', async e => {
   e.preventDefault(); const n = $('#mn').value.trim().slice(0, 40); if (!n || !isOwner()) return;
-  const {data, error} = await sb.rpc('add_member', {p_name: n, p_role: $('#mr').value});
+  const pre = {ploeg: ['melden', 'checken'], melden: ['melden'], kijker: [], admin: ['admin', 'taken', 'melden', 'checken']}[$('#mr').value] || [];
+  const {data, error} = await sb.rpc('add_member', {p_name: n, p_perms: pre});
   if (error) { toast('Toevoegen lukte niet.'); return }
   $('#mn').value = ''; await loadMemList(); later('members'); renderCrew();
   const m = memList.find(x => x.id === data); if (m) invite(m);
@@ -569,10 +588,10 @@ const L = $('#list');
 L.addEventListener('error', e => { if (e.target.tagName === 'IMG') { const b = e.target.closest('.pht'); if (b) b.classList.add('broken') } }, true);
 L.addEventListener('change', e => {
   const li = e.target.closest('.task'), t = li && find(li.dataset.id); if (!t) return;
-  if (e.target.classList.contains('who')) { if (isOwner()) ops.who(t, e.target.value); return }
+  if (e.target.classList.contains('who')) { if (canEdit()) ops.who(t, e.target.value); return }
   if (e.target.type !== 'checkbox') return;
-  if (isOwner()) t.done ? ops.reopen(t) : ops.approve(t);
-  else if (canMark() && !t.done) ops.mark(t);
+  if (t.done) { if (canEdit()) ops.reopen(t); else render() }
+  else if (canMark() && (!isPend(t) || myReport(t))) ops.mark(t);
   else render();
 });
 L.addEventListener('click', e => {
@@ -580,10 +599,10 @@ L.addEventListener('click', e => {
   const ph = e.target.closest('.pht');
   if (ph || e.target.closest('.tb')) { openTask(t.id); return }
   if (e.target.closest('.cam')) { if (canMark()) { upFor = t.id; $('#file').click() } return }
-  if (!isOwner()) return;
-  if (e.target.closest('.ok')) ops.approve(t);
-  else if (e.target.closest('.no')) ops.reject(t);
-  else if (e.target.closest('.x')) ops.del(t);
+  if (e.target.closest('.ok')) { ops.check(t); return }
+  if (e.target.closest('.no')) { if (canCheck(t)) ops.reject(t); return }
+  if (!canEdit()) return;
+  if (e.target.closest('.x')) ops.del(t);
   else if (e.target.closest('.e')) startEdit(li, t);
 });
 function startEdit(li, t) {
@@ -596,7 +615,7 @@ function startEdit(li, t) {
   li.querySelector('.x').addEventListener('mousedown', e => { e.preventDefault(); end(false) });
 }
 $('#add').addEventListener('submit', e => {
-  e.preventDefault(); const text = $('#at').value.trim(); if (!text || !isOwner()) return;
+  e.preventDefault(); const text = $('#at').value.trim(); if (!text || !canEdit()) return;
   const fig = (sel === 'alles' || KIDS[sel]) ? $('#af').value : sel, max = Math.max(0, ...tasks.filter(t => t.fig === fig).map(t => t.sort || 0));
   const o = {fig, tag: $('#ag').value, text: text.slice(0, 200), sort: max + 10}; if (pf && pf !== '-') o.who = pf;
   ops.add(o); $('#at').value = '';

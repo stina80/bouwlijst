@@ -148,6 +148,12 @@ aside h3{font-size:24px;margin-bottom:10px}
 .small{font-size:14px;color:var(--mut);margin:0 0 10px}
 .mem{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;padding:10px 0;border-bottom:1px solid var(--line)}
 .mem b{font-weight:600}.mem .rl{font-size:13px;color:var(--mut)}
+.pm{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.pc{display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:4px 12px 4px 8px;border:1px solid var(--line);border-radius:99px;font-size:14px;cursor:pointer;user-select:none}
+.pc input{width:18px;height:18px;margin:0;accent-color:var(--teal)}
+.pc:has(input:checked){background:light-dark(#e3f1ef,#183b3c);border-color:var(--teal)}
+.pc.adm:has(input:checked){background:light-dark(#f9dde9,#3d2434);border-color:var(--mag)}
+.pc:has(input:disabled){opacity:.6;cursor:default}
 .mem .mb{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .mem .mb button{min-height:38px;padding:4px 12px;border:1px solid var(--line);border-radius:9px;background:transparent;font-size:14px}
 form.madd{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
@@ -232,7 +238,7 @@ form.madd select{min-height:46px;font-size:16px;padding:8px;border:1px solid var
   <div><h1 id="title">Bouwlijst</h1><div class="sub" id="sub">&nbsp;</div></div>
   <div class="stats" id="stats" hidden>
     <div><b id="tot">–</b>taken klaar<div class="bar"><i id="totbar"></i><b></b></div></div>
-    <button class="pq" id="pend" type="button" hidden><b id="pendn">0</b>te accorderen</button>
+    <button class="pq" id="pend" type="button" hidden><b id="pendn">0</b>te checken</button>
     <div><b id="days">–</b><span id="dlabel">dagen</span></div>
     <button class="hb" id="msgb" type="button">Berichten <b class="badge" id="msgn" hidden>0</b></button>
     <button class="hb" id="qrall" type="button" hidden>QR-kaartjes</button>
@@ -297,12 +303,13 @@ form.madd select{min-height:46px;font-size:16px;padding:8px;border:1px solid var
     </div>
     <div id="crewbox" hidden>
       <div class="sep"></div>
-      <h3>Ploeg</h3>
+      <h3>Ploeg en rechten</h3>
       <p class="small">Iedereen krijgt een eigen code. Stuur de uitnodiging via WhatsApp; wie op de link tikt, is meteen binnen.</p>
+      <p class="small"><b>Afvinken</b>: een taak klaar melden. <b>Checken</b>: werk van een ander goedkeuren met Good to go (nooit je eigen werk). <b>Taken beheren</b>: taken toevoegen, bewerken, toewijzen en notities. <b>Admin</b>: alles, ook de ploeg, rechten en de tekening.</p>
       <div id="mems"></div>
       <form class="madd" id="madd" autocomplete="off">
         <input id="mn" maxlength="40" placeholder="Naam" aria-label="Naam">
-        <select id="mr" aria-label="Rol"><option value="crew">Ploeg: mag melden</option><option value="viewer">Kijker: alleen lezen</option></select>
+        <select id="mr" aria-label="Rechten"><option value="ploeg">Ploeg: afvinken en checken</option><option value="melden">Alleen afvinken</option><option value="kijker">Kijker: alleen lezen</option><option value="admin">Admin: alles</option></select>
         <button class="btn" type="submit">Toevoegen</button>
       </form>
     </div>
