@@ -1,0 +1,446 @@
+/* Bouwlijst · klikbare takenlijst per figuur, met Supabase als database.
+   Rollen: owner (alles), crew (melden + foto's), viewer (alleen lezen). */
+(() => {
+const CFG = window.BOUWLIJST || {};
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pct = (d, n) => n ? Math.round(d / n * 100) : 0;
+const num = x => x.toLocaleString('nl-NL', {maximumFractionDigits: 1});
+const RM = matchMedia('(prefers-reduced-motion:reduce)');
+const BUCKET = 'bouwlijst';
+const I_ED = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+const I_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+const I_CAM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
+
+/* ---------- staat ---------- */
+let sb = null, me = null, live = false, loaded = false;
+let META = {}, TAGS = {}, FIGS = [], byId = {}, DRAW = null, drawUrl = '';
+let tasks = [], rev = {}, members = [], memList = [];
+let sel = '', tagF = '', stF = '', hideDone = false, editing = null, pf = '', upFor = null;
+const urls = {};      /* foto-pad -> tijdelijke url */
+try { pf = localStorage.getItem('bouwlijst-pf') || '' } catch (e) {}
+const ALL = {id: 'alles', n: 0, name: 'Alle figuren', blurb: 'Alle taken van de hele wagen. Filter op soort werk, bijvoorbeeld Inkoop voor je boodschappenlijst.'};
+const W = () => META.w || 1326, H = () => META.h || 529;
+
+const isOwner = () => me && me.role === 'owner';
+const canMark = () => me && (me.role === 'owner' || me.role === 'crew');
+const tagOf = t => Object.hasOwn(TAGS, t) ? TAGS[t] : {l: 'Overig', c: '#8a8a8a'};
+const nameOf = id => (members.find(m => m.id === id) || {}).name || '';
+const isPend = t => !t.done && Object.hasOwn(rev, t.id);
+const list = id => id === 'alles' ? tasks : tasks.filter(t => t.fig === id);
+const cnt = a => [a.filter(t => t.done).length, a.length, a.filter(isPend).length];
+const byPerson = t => !pf || (pf === '-' ? !t.who : t.who === pf);
+const today = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()) };
+const deadline = () => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(META.deadline || ''); return m ? new Date(+m[1], m[2] - 1, +m[3]) : null };
+const daysLeft = () => { const d = deadline(); return d ? Math.max(0, Math.round((d - today()) / 864e5)) : 0 };
+const fmtDate = d => { d = d instanceof Date ? d : new Date(d); return isNaN(d) ? '' : d.toLocaleDateString('nl-NL', {day: 'numeric', month: 'short'}) };
+const setBar = (el, d, p, n) => { el.querySelector('i').style.width = pct(d, n) + '%'; el.querySelector('b').style.width = (n ? p / n * 100 : 0) + '%' };
+const baseUrl = () => location.origin + location.pathname;
+
+/* ---------- melding ---------- */
+let tt;
+function toast(msg, undo) {
+  const el = $('#toast'), b = el.querySelector('button');
+  el.querySelector('span').textContent = msg; b.hidden = !undo;
+  b.onclick = () => { el.hidden = true; undo && undo() };
+  el.hidden = false; clearTimeout(tt); tt = setTimeout(() => el.hidden = true, 5000);
+}
+function showLb({html = '', title = '', text = '', buttons = []}) {
+  $('#lbm').innerHTML = html; $('#lbt').textContent = title; $('#lbp').textContent = text;
+  const bb = $('#lbb'); bb.innerHTML = '';
+  [...buttons, {label: 'Sluiten', sec: buttons.length > 0, fn: hideLb}].forEach(b => {
+    const x = document.createElement('button'); x.type = 'button'; x.className = 'btn' + (b.sec ? ' sec' : ''); x.textContent = b.label; x.onclick = b.fn; bb.appendChild(x);
+  });
+  $('#lb').hidden = false; bb.lastChild.focus();
+}
+const hideLb = () => { $('#lb').hidden = true };
+$('#lb').addEventListener('click', e => { if (e.target.id === 'lb') hideLb() });
+addEventListener('keydown', e => { if (e.key === 'Escape') { hideLb(); $('#qrsheet').hidden = true } });
+
+/* ---------- opstarten en inloggen ---------- */
+async function boot() {
+  if (!CFG.url || !CFG.key || !window.supabase) { showLogin('De site is nog niet gekoppeld aan de database (config.js).'); $('#lf').hidden = true; return }
+  sb = window.supabase.createClient(CFG.url, CFG.key, {auth: {persistSession: true, autoRefreshToken: true}});
+  const qs = new URLSearchParams(location.search), code = qs.get('code');
+  if (code) { qs.delete('code'); history.replaceState(null, '', location.pathname + (qs.toString() ? '?' + qs : '') + location.hash) }
+  const {data: {session}} = await sb.auth.getSession();
+  if (!session) {
+    const r = await sb.auth.signInAnonymously();
+    if (r.error) { showLogin('Inloggen lukt nu niet. Staat “anonymous sign-ins” aan in Supabase?'); return }
+  }
+  if (code) { const ok = await claim(code); if (ok) return; }
+  const w = await sb.rpc('whoami');
+  if (w.data) start(w.data); else showLogin(code ? 'Deze code klopt niet (meer). Vraag de eigenaar om een nieuwe.' : '');
+}
+async function claim(code) {
+  const r = await sb.rpc('claim', {p_code: code});
+  if (r.data) { start(r.data); return true }
+  return false;
+}
+function showLogin(msg) {
+  $('#app').hidden = true; $('#stats').hidden = true; $('#login').hidden = false;
+  $('#lerr').textContent = msg || ''; if (!$('#lf').hidden) $('#lc').focus();
+}
+$('#lf').addEventListener('submit', async e => {
+  e.preventDefault(); const v = $('#lc').value.trim(); if (!v || !sb) return;
+  $('#lerr').textContent = 'Even controleren…';
+  if (!await claim(v)) $('#lerr').textContent = 'Deze code klopt niet. Kijk of je hem goed hebt overgenomen.';
+});
+$('#logout').addEventListener('click', async () => {
+  if (!sb) return; await sb.rpc('leave'); me = null; location.reload();
+});
+
+async function start(who) {
+  me = who; $('#login').hidden = true; $('#app').hidden = false; $('#stats').hidden = false;
+  $('#qrall').hidden = !isOwner(); $('#drawb').hidden = !isOwner();
+  await Promise.all([load('settings'), load('tasks'), load('reviews'), load('members')]);
+  if (isOwner()) await loadMemList();
+  loaded = true;
+  const h = location.hash.slice(1); sel = byId[h] ? h : (byId[META.start] ? META.start : (FIGS[0] || ALL).id);
+  render(); requestAnimationFrame(center);
+  subscribe();
+}
+
+/* ---------- gegevens ophalen ---------- */
+async function load(t) {
+  if (t === 'settings') {
+    const {data} = await sb.from('settings').select('key,value');
+    const s = Object.fromEntries((data || []).map(r => [r.key, r.value]));
+    META = s.meta || {}; TAGS = s.tags || {}; FIGS = (Array.isArray(s.figs) ? s.figs : []).slice().sort((a, b) => a.n - b.n);
+    byId = Object.fromEntries([ALL, ...FIGS].map(f => [f.id, f]));
+    const nd = s.drawing && typeof s.drawing.path === 'string' ? s.drawing : null;
+    if (!DRAW || !nd || DRAW.path !== nd.path) {
+      DRAW = nd; drawUrl = '';
+      if (DRAW) { const r = await sb.storage.from(BUCKET).createSignedUrl(DRAW.path, 60 * 60 * 12); drawUrl = r.data ? r.data.signedUrl : '' }
+    }
+    setupStatic();
+  }
+  if (t === 'tasks') { const {data, error} = await sb.from('tasks').select('*').order('sort'); if (!error) tasks = data || [] }
+  if (t === 'reviews') { const {data, error} = await sb.from('reviews').select('*'); if (!error) rev = Object.fromEntries((data || []).map(r => [r.task_id, r])) }
+  if (t === 'members') { const {data, error} = await sb.from('members').select('id,name,role').order('name'); if (!error) members = data || [] }
+}
+async function loadMemList() { const {data} = await sb.rpc('member_list'); memList = data || [] }
+
+const pending = new Set(); let lt;
+function later(t) {
+  pending.add(t); clearTimeout(lt);
+  lt = setTimeout(async () => {
+    const ts = [...pending]; pending.clear();
+    await Promise.all(ts.map(load));
+    if (ts.includes('members')) {
+      const w = await sb.rpc('whoami');
+      if (!w.data) { showLogin('Je toegang is ingetrokken of je code is vernieuwd. Vraag de eigenaar om een nieuwe code.'); return }
+      me = w.data; if (isOwner()) await loadMemList();
+    }
+    render();
+  }, 250);
+}
+function subscribe() {
+  const ch = sb.channel('bouwlijst');
+  ['tasks', 'reviews', 'members', 'settings'].forEach(t => ch.on('postgres_changes', {event: '*', schema: 'public', table: t}, () => later(t)));
+  ch.subscribe(st => { live = st === 'SUBSCRIBED'; renderStatus() });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && loaded) ['tasks', 'reviews', 'members', 'settings'].forEach(later) });
+}
+
+/* ---------- vaste onderdelen (na laden van instellingen) ---------- */
+function crop(f) {
+  const [x, y, w, h] = f.box || [0, 0, W(), H()], side = Math.min(Math.max(w, h), H());
+  const l = Math.max(0, Math.min(W() - side, x + w / 2 - side / 2)), t = Math.max(0, Math.min(H() - side, y + h / 2 - side / 2));
+  return `background-image:url("${drawUrl}");background-size:${W() / side * 100}% ${H() / side * 100}%;background-position:${W() > side ? l / (W() - side) * 100 : 0}% ${H() > side ? t / (H() - side) * 100 : 0}%`;
+}
+const thumb = f => f.id !== 'alles' && drawUrl ? `<span class="th" style='${crop(f)}'></span>` : `<span class="th">${f.id === 'alles' ? '∑' : esc(f.n)}</span>`;
+function setupStatic() {
+  $('#title').textContent = META.title || 'Bouwlijst'; $('#sub').textContent = META.sub || '';
+  document.title = (META.title ? META.title + ' – ' : '') + 'bouwlijst';
+  $('#dlabel').textContent = `dagen tot ${META.deadlineLabel || 'de deadline'}`; $('#days').textContent = daysLeft();
+  const svg = $('#hs'); svg.setAttribute('viewBox', `0 0 ${W()} ${H()}`);
+  svg.innerHTML = '<path id="dim" d="" fill-rule="evenodd" opacity="0"/>' + FIGS.filter(f => f.poly).map(f => `<polygon class="hs" data-id="${esc(f.id)}" points="${esc(f.poly)}" vector-effect="non-scaling-stroke"><title>${esc(f.name)}</title></polygon>`).join('');
+  $('#pins').innerHTML = FIGS.filter(f => f.pin).map(f => `<button class="pin" type="button" data-id="${esc(f.id)}" style="left:${f.pin[0] / W() * 100}%;top:${f.pin[1] / H() * 100}%" aria-label="${esc(f.n)}. ${esc(f.name)}">${esc(f.n)}</button>`).join('');
+  const img = $('#img'), noimg = $('#noimg');
+  if (drawUrl) { if (img.src !== drawUrl) img.src = drawUrl; img.hidden = false; noimg.hidden = true; svg.style.display = ''; $('#pins').style.display = '' }
+  else {
+    img.hidden = true; noimg.hidden = false; svg.style.display = 'none'; $('#pins').style.display = 'none';
+    noimg.innerHTML = isOwner() ? '<div><p>Er staat nog geen ontwerptekening in.</p><button class="btn" type="button" id="up1">Tekening uploaden</button></div>' : '<p>Er staat nog geen ontwerptekening in. Kies hieronder een figuur.</p>';
+  }
+  $('#chips').innerHTML = [ALL, ...FIGS].map(f => `<button class="chip" type="button" role="tab" data-id="${esc(f.id)}">${thumb(f)}<span>${esc(f.name)}<small data-c>–</small></span></button>`).join('');
+  $('#frows').innerHTML = FIGS.map(f => `<button class="row" type="button" data-id="${esc(f.id)}"><span class="n">${esc(f.n)}</span><span class="nm">${esc(f.name)}</span><span class="ct" data-c>–</span><span class="bar"><i></i><b></b></span></button>`).join('');
+  const tg = Object.entries(TAGS);
+  $('#trows').innerHTML = tg.map(([k, t]) => `<button class="row" type="button" data-tag="${esc(k)}"><span class="n d" style="background:${esc(t.c)}"></span><span class="nm">${esc(t.l)}</span><span class="ct" data-c>–</span><span class="bar"><i style="background:${esc(t.c)}"></i><b></b></span></button>`).join('');
+  $('#tools').innerHTML = `<button class="tg" type="button" data-tag="">Alle soorten</button>` + tg.map(([k, t]) => `<button class="tg" type="button" data-tag="${esc(k)}"><i class="dot" style="background:${esc(t.c)}"></i>${esc(t.l)}</button>`).join('');
+  $('#tools2').innerHTML = `<label id="pfl" hidden>Taken van <select id="pf"></select></label><button class="tg" type="button" id="st"><i class="dot" style="background:var(--gold)"></i><span>Te accorderen</span></button><button class="tg hd" type="button" id="hd" aria-pressed="false">Verberg klaar</button>`;
+  $('#af').innerHTML = FIGS.map(f => `<option value="${esc(f.id)}">${esc(f.name)}</option>`).join('');
+  $('#ag').innerHTML = tg.map(([k, t]) => `<option value="${esc(k)}">${esc(t.l)}</option>`).join('');
+  if (Object.hasOwn(TAGS, 'constructie')) $('#ag').value = 'constructie';
+  $('#pf').addEventListener('change', e => { pf = e.target.value; try { localStorage.setItem('bouwlijst-pf', pf) } catch (err) {} render() });
+}
+
+/* ---------- prognose ---------- */
+function forecast() {
+  const [d, n] = cnt(tasks), open = n - d, left = daysLeft(), fc = $('#fc');
+  const need = open ? (left ? open / left * 7 : open) : 0;
+  const now = Date.now(), since = now - 14 * 864e5;
+  const rec = tasks.filter(t => t.done && t.done_at).map(t => Date.parse(t.done_at)).filter(x => !isNaN(x) && x >= since);
+  const span = rec.length ? Math.min(14, Math.max(3, (now - Math.min(...rec)) / 864e5)) : 14, rate = rec.length / span * 7;
+  $('#need').textContent = `${num(need)} per week`; $('#rate').textContent = rec.length ? `${num(rate)} per week` : '–';
+  const mx = Math.max(need, rate, 1); $('#needb').style.width = need / mx * 100 + '%';
+  const rb = $('#rateb'); rb.style.width = rate / mx * 100 + '%'; rb.style.background = rate >= need ? 'var(--teal)' : 'var(--mag)';
+  fc.classList.remove('ok');
+  if (!n) { fc.textContent = 'Nog geen taken.'; return }
+  if (!open) { fc.classList.add('ok'); fc.innerHTML = '<b>Alles is klaar.</b> Tijd voor een biertje.'; return }
+  if (rec.length < 3) { fc.innerHTML = `Nog <b>${open}</b> taken in ${left} dagen. Na een paar geaccordeerde taken zie je hier wanneer je op dit tempo klaar bent.`; return }
+  const dl = deadline(), end = new Date(today().getTime() + Math.ceil(open / (rate / 7)) * 864e5), diff = dl ? Math.round((dl - end) / 864e5) : 0;
+  fc.classList.toggle('ok', diff >= 0);
+  fc.innerHTML = `Op dit tempo klaar rond <b>${esc(fmtDate(end))}</b>: ` + (diff >= 0 ? `${diff} dagen vóór ${esc(META.deadlineLabel || 'de deadline')}.` : `${-diff} dagen te laat. Er moet een tandje bij.`);
+}
+
+/* ---------- tekenen ---------- */
+function render() {
+  if (!loaded) return;
+  tasks.sort((a, b) => (a.sort || 0) - (b.sort || 0));
+  const [td, tn, tp] = cnt(tasks);
+  $('#tot').textContent = tn ? `${td}/${tn}` : '–'; setBar($('#totbar').parentNode, td, tp, tn);
+  $('#pend').hidden = !tp; $('#pendn').textContent = tp; $('#days').textContent = daysLeft();
+  const f = byId[sel] || ALL, dim = $('#dim');
+  document.querySelectorAll('.hs').forEach(p => p.classList.toggle('on', p.dataset.id === sel));
+  document.querySelectorAll('.pin').forEach(p => p.classList.toggle('on', p.dataset.id === sel));
+  if (dim) { if (f.poly) { dim.setAttribute('d', `M0 0H${W()}V${H()}H0Z M${f.poly.trim().split(/\s+/).join(' L')}Z`); dim.setAttribute('opacity', '1') } else dim.setAttribute('opacity', '0') }
+  document.querySelectorAll('.chip').forEach(c => { const on = c.dataset.id === sel, [d, n, p] = cnt(list(c.dataset.id)); c.classList.toggle('on', on); c.setAttribute('aria-selected', on); c.querySelector('[data-c]').textContent = `${d}/${n} klaar` + (p ? ` · ${p} wacht` : '') });
+  document.querySelectorAll('#frows .row').forEach(r => { const [d, n, p] = cnt(list(r.dataset.id)); r.classList.toggle('on', r.dataset.id === sel); r.querySelector('[data-c]').textContent = `${d}/${n}`; setBar(r, d, p, n); r.querySelector('i').style.background = n && d === n ? 'var(--teal)' : '' });
+  document.querySelectorAll('#trows .row').forEach(r => { const [d, n, p] = cnt(tasks.filter(t => t.tag === r.dataset.tag)); r.classList.toggle('on', sel === 'alles' && tagF === r.dataset.tag); r.querySelector('[data-c]').textContent = `${d}/${n}`; setBar(r, d, p, n) });
+  forecast();
+  /* paneel */
+  $('#pth').outerHTML = thumb(f).replace('class="th"', 'class="th" id="pth"');
+  $('#pname').textContent = f.name; $('#pblurb').textContent = f.blurb || '';
+  const mine = list(sel), [d, n, p] = cnt(mine);
+  $('#pcount').textContent = n ? `${d} van ${n} klaar` + (p ? `, ${p} te accorderen` : '') : 'Nog geen taken';
+  $('#ppct').textContent = n ? pct(d, n) + '%' : ''; setBar($('#pbar').parentNode, d, p, n);
+  document.querySelectorAll('#tools .tg').forEach(b => { const k = b.dataset.tag; b.classList.toggle('on', k === tagF); b.hidden = k && k !== tagF && !mine.some(t => t.tag === k) });
+  const st = $('#st'); st.classList.toggle('on', !!stF); st.hidden = !p && !stF; st.querySelector('span').textContent = `Te accorderen (${p})`;
+  $('#hd').classList.toggle('on', hideDone); $('#hd').setAttribute('aria-pressed', hideDone);
+  const crew = members.filter(m => m.role !== 'viewer');
+  if (pf && pf !== '-' && !crew.some(m => m.id === pf)) pf = '';
+  const pfs = $('#pf'), opts = [['', 'iedereen'], ...(crew.length ? [['-', 'niemand toegewezen']] : []), ...crew.map(m => [m.id, m.name])];
+  const html = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
+  if (pfs.dataset.h !== html && document.activeElement !== pfs) { pfs.innerHTML = html; pfs.dataset.h = html }
+  pfs.value = pf; $('#pfl').hidden = crew.length < 2;
+  $('#add').hidden = !isOwner(); $('#af').hidden = sel !== 'alles';
+  $('#at').placeholder = sel === 'alles' ? 'Nieuwe taak…' : `Nieuwe taak voor ${f.name}…`;
+  renderList(mine); renderCrew(); renderStatus();
+  signPhotos();
+}
+
+function renderList(mine) {
+  if (editing) return;
+  const el = $('#list');
+  if (!tasks.length) { el.innerHTML = '<li class="empty">De lijst is nog leeg.</li>'; return }
+  const vis = mine.filter(t => (!tagF || t.tag === tagF) && (!stF || isPend(t)) && !(hideDone && t.done) && byPerson(t));
+  if (!vis.length) { el.innerHTML = `<li class="empty">${stF ? 'Niets te accorderen.' : pf ? 'Geen taken voor deze persoon hier.' : mine.length && mine.every(t => t.done) ? 'Alles van deze figuur is klaar.' : 'Geen taken met dit filter.'}</li>`; return }
+  const a = document.activeElement, fid = a && a.closest && a.closest('.task') ? a.closest('.task').dataset.id : null, fcl = a && typeof a.className === 'string' ? a.className.split(' ')[0] : '';
+  const own = isOwner(), mark = canMark(), crew = members.filter(m => m.role !== 'viewer');
+  el.innerHTML = vis.map(t => {
+    const g = tagOf(t.tag), fg = byId[t.fig], pd = isPend(t), r = pd ? rev[t.id] : null;
+    const by = r ? (nameOf(r.member_id) || 'iemand') : '';
+    const chk = own ? t.done : (t.done || pd), dis = (t.done && !own) || !mark;
+    const ph = pd && r.photo ? r.photo : t.photo || '';
+    const wait = pd ? ` · <span class="wait">Wacht op akkoord (${esc(by)}${r.at ? ', ' + esc(fmtDate(r.at)) : ''})</span>` : '';
+    const whoSel = own && crew.length ? `<select class="who" aria-label="Wie doet dit"><option value="">wie?</option>${crew.map(m => `<option value="${esc(m.id)}"${m.id === t.who ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select>` : '';
+    const whoMeta = !whoSel && t.who && nameOf(t.who) ? ` · <b>${esc(nameOf(t.who))}</b>` : '';
+    const tail = whoSel
+      + (ph ? `<button class="pht" type="button" data-ph="${esc(ph)}" aria-label="Foto bekijken">${urls[ph] ? `<img src="${esc(urls[ph])}" alt="" loading="lazy">` : ''}</button>` : '')
+      + (mark && !t.done ? `<button class="ib cam" type="button" aria-label="Foto toevoegen">${I_CAM}</button>` : '')
+      + (own ? `<button class="ib e" type="button" aria-label="Bewerk taak">${I_ED}</button><button class="ib x" type="button" aria-label="Verwijder taak">${I_X}</button>` : '');
+    return `<li class="task${t.done ? ' done' : ''}${pd ? ' pend' : ''}" data-id="${esc(t.id)}"><label><input type="checkbox"${chk ? ' checked' : ''}${dis ? ' disabled' : ''} aria-label="${own ? 'Klaar' : 'Klaar voor accorderen'}"><span><span class="tx">${esc(t.text)}</span><span class="meta"><i class="dot" style="background:${esc(g.c)}"></i> ${esc(g.l)}${sel === 'alles' && fg ? ' · ' + esc(fg.name) : ''}${whoMeta}${wait}</span></span></label>${tail ? `<span class="tail">${tail}</span>` : ''}${own && pd ? '<span class="acts"><button class="ok" type="button">Akkoord</button><button class="no" type="button">Terug naar open</button></span>' : ''}</li>`;
+  }).join('');
+  if (fid) { const li = [...el.children].find(x => x.dataset.id === fid); const tg = li && ((fcl && li.querySelector('.' + fcl)) || li.querySelector('input')); if (tg) tg.focus() }
+}
+
+function renderCrew() {
+  const box = $('#crewbox'); box.hidden = !isOwner(); if (box.hidden) return;
+  $('#mems').innerHTML = memList.map(m => `<div class="mem" data-id="${esc(m.id)}"><b>${esc(m.name)}</b><span class="rl">${m.role === 'owner' ? 'eigenaar' : m.role === 'crew' ? 'ploeg' : 'kijker'} · ${Number(m.devices) || 0} apparaat${Number(m.devices) === 1 ? '' : 'en'}</span><span class="mb"><button type="button" data-a="inv">Uitnodiging</button>${m.role === 'owner' ? '' : `<button type="button" data-a="role">${m.role === 'crew' ? 'Maak kijker' : 'Maak ploeg'}</button><button type="button" data-a="code">Nieuwe code</button><button type="button" data-a="del">Verwijderen</button>`}</span></div>`).join('');
+}
+function renderStatus() {
+  const se = $('#status'); if (!se || !me) return;
+  const msg = !loaded ? 'Laden…' : isOwner() ? 'Jij bent eigenaar: jij zet taken op klaar en accordeert meldingen.' : canMark() ? `Hoi ${me.name}! Vink een taak af of stuur een foto om hem te melden als klaar voor accorderen.` : `Hoi ${me.name}, je kunt meekijken.`;
+  se.classList.toggle('live', live); se.querySelector('span').textContent = msg + (live ? '' : ' (live bijwerken maakt verbinding…)');
+}
+
+/* foto's: tijdelijke links ophalen voor wat in beeld is */
+let signing = false;
+async function signPhotos() {
+  if (signing) return;
+  const need = [...new Set([...document.querySelectorAll('.pht')].map(b => b.dataset.ph).filter(p => p && !urls[p]))];
+  if (!need.length) return;
+  signing = true;
+  const {data} = await sb.storage.from(BUCKET).createSignedUrls(need, 60 * 60 * 12);
+  (data || []).forEach(x => { if (x.signedUrl) urls[x.path] = x.signedUrl });
+  signing = false;
+  document.querySelectorAll('.pht').forEach(b => { if (!b.classList.contains('broken') && !b.firstChild && urls[b.dataset.ph]) { const i = document.createElement('img'); i.src = urls[b.dataset.ph]; i.alt = ''; b.appendChild(i) } });
+}
+
+/* ---------- schrijven ---------- */
+const find = id => tasks.find(t => t.id === id);
+async function run(q, okMsg) {
+  const {error} = await q;
+  if (error) { toast(/permission|security|policy/i.test(error.message || '') ? 'Dat mag je niet wijzigen.' : 'Opslaan lukte niet. Probeer het nog eens.'); return false }
+  if (okMsg) toast(okMsg);
+  return true;
+}
+const T = () => sb.from('tasks'), R = () => sb.from('reviews');
+const ops = {
+  async mark(t) { const ok = Object.hasOwn(rev, t.id) ? await run(R().delete().eq('task_id', t.id)) : await run(R().insert({task_id: t.id})); if (ok) later('reviews'); else render() },
+  async approve(t) {
+    const r = Object.hasOwn(rev, t.id) ? rev[t.id] : null, o = {done: true, done_at: new Date().toISOString()};
+    if (r && r.photo) o.photo = r.photo;
+    if (await run(T().update(o).eq('id', t.id))) { if (r) await run(R().delete().eq('task_id', t.id)); later('tasks'); later('reviews'); toast('Geaccordeerd', () => ops.reopen(t)) } else render();
+  },
+  async reopen(t) { if (await run(T().update({done: false, done_at: null}).eq('id', t.id))) later('tasks'); else render() },
+  async reject(t) { if (await run(R().delete().eq('task_id', t.id))) later('reviews') },
+  async add(o) { if (await run(T().insert(o))) later('tasks') },
+  async edit(t, text) { if (await run(T().update({text}).eq('id', t.id))) later('tasks') },
+  async who(t, w) { if (await run(T().update({who: w || null}).eq('id', t.id))) later('tasks') },
+  async del(t) {
+    const copy = {...t};
+    if (await run(T().delete().eq('id', t.id))) { later('tasks'); later('reviews'); toast('Taak verwijderd', async () => { const {id, fig, tag, text, done, done_at, who, photo, sort} = copy; if (await run(T().insert({id, fig, tag, text, done, done_at, who, photo, sort}))) later('tasks') }) }
+  }
+};
+
+/* foto verkleinen en uploaden */
+function shrink(file, max) {
+  return new Promise(res => {
+    const u = URL.createObjectURL(file), im = new Image();
+    im.onload = () => { const s = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * s); c.height = Math.round(im.naturalHeight * s); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); c.toBlob(b => res(b ? {blob: b, w: c.width, h: c.height} : null), 'image/jpeg', .85) };
+    im.onerror = () => { URL.revokeObjectURL(u); res(null) };
+    im.src = u;
+  });
+}
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+$('#file').addEventListener('change', async e => {
+  const file = e.target.files && e.target.files[0], t = upFor && find(upFor); e.target.value = ''; upFor = null;
+  if (!file || !t) return;
+  toast('Foto uploaden…');
+  const s = await shrink(file, 1600); if (!s) { toast('Deze foto kan ik niet lezen. Kies een JPG of PNG.'); return }
+  const path = `photos/${uid()}.jpg`;
+  const up = await sb.storage.from(BUCKET).upload(path, s.blob, {contentType: 'image/jpeg', upsert: false});
+  if (up.error) { toast('Uploaden lukte niet. Probeer het nog eens.'); return }
+  if (isOwner()) { if (await run(T().update({photo: path}).eq('id', t.id), 'Foto toegevoegd')) later('tasks') }
+  else if (await run(R().upsert({task_id: t.id, photo: path}), 'Foto toegevoegd: gemeld als klaar voor accorderen')) later('reviews');
+});
+/* tekening (eigenaar) */
+$('#dfile').addEventListener('change', async e => {
+  const file = e.target.files && e.target.files[0]; e.target.value = ''; if (!file || !isOwner()) return;
+  toast('Tekening uploaden…');
+  const s = await shrink(file, 2400); if (!s) { toast('Deze afbeelding kan ik niet lezen.'); return }
+  const path = `app/tekening-${Date.now()}.jpg`;
+  const up = await sb.storage.from(BUCKET).upload(path, s.blob, {contentType: 'image/jpeg', upsert: true});
+  if (up.error) { toast('Uploaden lukte niet.'); return }
+  if (await run(sb.from('settings').upsert({key: 'drawing', value: {path}}), 'Tekening bijgewerkt')) { await load('settings'); render() }
+});
+const pickDrawing = () => { if (isOwner()) $('#dfile').click() };
+$('#drawb').addEventListener('click', () => showLb({title: 'Ontwerptekening', text: 'Upload een nieuwe versie van de tekening. De klikbare vlakken blijven op dezelfde plek staan, dus gebruik dezelfde opbouw en verhouding.', buttons: [{label: 'Nieuwe tekening kiezen', fn: () => { hideLb(); pickDrawing() }}]}));
+$('#noimg').addEventListener('click', e => { if (e.target.id === 'up1') pickDrawing() });
+
+/* ---------- QR-codes ---------- */
+function qrSvg(url) {
+  if (typeof window.qrcode !== 'function') return '';
+  const q = window.qrcode(0, 'Q'); q.addData(url); q.make();
+  return q.createSvgTag({cellSize: 8, margin: 2, scalable: true});
+}
+const figUrl = id => `${baseUrl()}#${id}`;
+$('#qrb').addEventListener('click', () => { const f = byId[sel] || ALL; showLb({html: `<div class="qr">${qrSvg(figUrl(f.id))}</div>`, title: f.name, text: `Scan om de takenlijst te openen:\n${figUrl(f.id)}`}) });
+$('#qrall').addEventListener('click', () => {
+  $('#qrgrid').innerHTML = [...FIGS, ALL].map(f => `<div class="qc" data-id="${esc(f.id)}">${qrSvg(figUrl(f.id))}<div class="nm"><span>${f.id === 'alles' ? '∑' : esc(f.n)}</span>${esc(f.name)}</div><small>Scan voor de takenlijst</small><button type="button">SVG voor laser</button></div>`).join('');
+  $('#qrsheet').hidden = false;
+});
+$('#qrclose').addEventListener('click', () => { $('#qrsheet').hidden = true });
+$('#qrprint').addEventListener('click', () => window.print());
+$('#qrgrid').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; const c = b.closest('.qc'), f = byId[c.dataset.id];
+  const blob = new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n` + qrSvg(figUrl(f.id))], {type: 'image/svg+xml'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `qr-${String(f.n).padStart(2, '0')}-${f.id}.svg`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+});
+
+/* ---------- ploeg (eigenaar) ---------- */
+async function copy(text) { try { await navigator.clipboard.writeText(text); return true } catch (e) { return false } }
+function invite(m) {
+  const link = `${baseUrl()}?code=${encodeURIComponent(m.code)}`;
+  const text = `Hoi ${m.name}! Hier is de bouwlijst van ${META.title || 'de wagen'}: ${link}\nTik op de link, dan ben je meteen ingelogd. Je code is ${m.code}.`;
+  showLb({html: `<div class="qr">${qrSvg(link)}</div>`, title: `Uitnodiging voor ${m.name}`, text,
+    buttons: [{label: 'Kopieer bericht', fn: async () => toast(await copy(text) ? 'Gekopieerd: plak het in WhatsApp' : 'Kopiëren lukte niet: selecteer de tekst zelf')}]});
+}
+$('#mems').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-a]'); if (!b || !isOwner()) return;
+  const m = memList.find(x => x.id === b.closest('.mem').dataset.id); if (!m) return;
+  const a = b.dataset.a;
+  if (a === 'inv') invite(m);
+  if (a === 'role') { if (await run(sb.rpc('update_member', {p_id: m.id, p_name: m.name, p_role: m.role === 'crew' ? 'viewer' : 'crew'}))) { await loadMemList(); later('members') } }
+  if (a === 'code') showLb({title: `Nieuwe code voor ${m.name}?`, text: 'De oude code en link werken dan niet meer, en de apparaten van deze persoon worden uitgelogd.', buttons: [{label: 'Ja, nieuwe code', fn: async () => { hideLb(); if (await run(sb.rpc('new_code', {p_id: m.id}))) { await loadMemList(); renderCrew(); invite(memList.find(x => x.id === m.id) || m) } }}]});
+  if (a === 'del') showLb({title: `${m.name} verwijderen?`, text: 'Deze persoon kan daarna niet meer inloggen. Taken die aan hem of haar hingen, worden “niemand toegewezen”.', buttons: [{label: 'Verwijderen', fn: async () => { hideLb(); if (await run(sb.rpc('remove_member', {p_id: m.id}), `${m.name} verwijderd`)) { await loadMemList(); later('members'); later('tasks') } }}]});
+});
+$('#madd').addEventListener('submit', async e => {
+  e.preventDefault(); const n = $('#mn').value.trim().slice(0, 40); if (!n || !isOwner()) return;
+  const {data, error} = await sb.rpc('add_member', {p_name: n, p_role: $('#mr').value});
+  if (error) { toast('Toevoegen lukte niet.'); return }
+  $('#mn').value = ''; await loadMemList(); later('members'); renderCrew();
+  const m = memList.find(x => x.id === data); if (m) invite(m);
+});
+
+/* ---------- selectie en bediening ---------- */
+function center() { const f = byId[sel], st = $('.stage'); if (!f || !f.pin || st.scrollWidth <= st.clientWidth) return; st.scrollTo({left: Math.max(0, f.pin[0] / W() * st.scrollWidth - st.clientWidth / 2), behavior: RM.matches ? 'auto' : 'smooth'}) }
+function select(id, opt = {}) {
+  if (!byId[id]) return;
+  if (id !== sel) { tagF = ''; stF = '' }
+  if ('tag' in opt) tagF = opt.tag;
+  if ('st' in opt) stF = opt.st;
+  sel = id; render(); center();
+  try { history.replaceState(null, '', '#' + id) } catch (e) {}
+  if (opt.scroll) { const p = $('#panel'); if (p.getBoundingClientRect().top > innerHeight * .55) p.scrollIntoView({behavior: RM.matches ? 'auto' : 'smooth', block: 'start'}) }
+}
+$('#hs').addEventListener('click', e => { const p = e.target.closest('.hs'); if (p) select(p.dataset.id, {scroll: true}) });
+$('#pins').addEventListener('click', e => { const p = e.target.closest('.pin'); if (p) select(p.dataset.id, {scroll: true}) });
+$('#chips').addEventListener('click', e => { const c = e.target.closest('.chip'); if (c) select(c.dataset.id) });
+$('#frows').addEventListener('click', e => { const r = e.target.closest('.row'); if (r) select(r.dataset.id, {scroll: true}) });
+$('#trows').addEventListener('click', e => { const r = e.target.closest('.row'); if (r) select('alles', {tag: r.dataset.tag, st: '', scroll: true}) });
+$('#pend').addEventListener('click', () => select('alles', {tag: '', st: 'pend', scroll: true}));
+$('#tools').addEventListener('click', e => { const b = e.target.closest('.tg'); if (!b) return; tagF = b.dataset.tag; if (tagF) $('#ag').value = tagF; render() });
+$('#tools2').addEventListener('click', e => { const b = e.target.closest('.tg'); if (!b) return; if (b.id === 'hd') hideDone = !hideDone; else if (b.id === 'st') stF = stF ? '' : 'pend'; render() });
+addEventListener('hashchange', () => { const h = location.hash.slice(1); if (h !== sel) select(h) });
+
+const L = $('#list');
+L.addEventListener('error', e => { if (e.target.tagName === 'IMG') { const b = e.target.closest('.pht'); if (b) b.classList.add('broken') } }, true);
+L.addEventListener('change', e => {
+  const li = e.target.closest('.task'), t = li && find(li.dataset.id); if (!t) return;
+  if (e.target.classList.contains('who')) { if (isOwner()) ops.who(t, e.target.value); return }
+  if (e.target.type !== 'checkbox') return;
+  if (isOwner()) t.done ? ops.reopen(t) : ops.approve(t);
+  else if (canMark() && !t.done) ops.mark(t);
+  else render();
+});
+L.addEventListener('click', e => {
+  const li = e.target.closest('.task'); if (!li) return; const t = find(li.dataset.id); if (!t) return;
+  const ph = e.target.closest('.pht');
+  if (ph) { const u = urls[ph.dataset.ph]; if (u) showLb({html: `<img src="${esc(u)}" alt="">`, title: t.text, text: isPend(t) ? 'Gemeld als klaar voor accorderen' : 'Foto bij deze taak'}); return }
+  if (e.target.closest('.cam')) { if (canMark()) { upFor = t.id; $('#file').click() } return }
+  if (!isOwner()) return;
+  if (e.target.closest('.ok')) ops.approve(t);
+  else if (e.target.closest('.no')) ops.reject(t);
+  else if (e.target.closest('.x')) ops.del(t);
+  else if (e.target.closest('.e')) startEdit(li, t);
+});
+function startEdit(li, t) {
+  editing = t.id; li.innerHTML = `<input class="ed" maxlength="200" aria-label="Taak bewerken"><button class="ib x" type="button" aria-label="Annuleren">${I_X}</button>`;
+  const inp = li.querySelector('input'); inp.value = t.text; inp.focus(); inp.select();
+  let done = false;
+  const end = save => { if (done) return; done = true; const v = inp.value.trim(); editing = null; if (save && v && v !== t.text) ops.edit(t, v.slice(0, 200)); render() };
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); end(true) } if (e.key === 'Escape') end(false) });
+  inp.addEventListener('blur', () => setTimeout(() => end(true), 0));
+  li.querySelector('.x').addEventListener('mousedown', e => { e.preventDefault(); end(false) });
+}
+$('#add').addEventListener('submit', e => {
+  e.preventDefault(); const text = $('#at').value.trim(); if (!text || !isOwner()) return;
+  const fig = sel === 'alles' ? $('#af').value : sel, max = Math.max(0, ...tasks.filter(t => t.fig === fig).map(t => t.sort || 0));
+  const o = {fig, tag: $('#ag').value, text: text.slice(0, 200), sort: max + 10}; if (pf && pf !== '-') o.who = pf;
+  ops.add(o); $('#at').value = '';
+});
+
+boot().catch(() => showLogin('Er ging iets mis bij het laden. Ververs de pagina.'));
+})();
