@@ -106,6 +106,7 @@ async function start(who) {
   await Promise.all([load('settings'), load('tasks'), load('reviews'), load('members'), load('messages'), load('task_photos')]);
   if (isOwner()) await loadMemList();
   loaded = true;
+  window.BouwParades.configure({client: sb, getMe: () => me, getMembers: () => members, notify: toast});
   const h = location.hash.slice(1); sel = byId[h] ? h : (byId[META.start] ? META.start : (FIGS[0] || ALL).id);
   render(); requestAnimationFrame(center);
   subscribe();
@@ -251,6 +252,7 @@ function render() {
   af.hidden = !afs.length;
   $('#at').placeholder = sel === 'alles' ? 'Nieuwe taak…' : `Nieuwe taak voor ${f.name}…`;
   renderList(mine); renderCrew(); renderStatus(); renderTask();
+  window.BouwParades.sync({visible: sel === 'optochten', available: !!byId.optochten});
   signPhotos();
 }
 
@@ -559,6 +561,8 @@ $('#chips').addEventListener('click', e => { const c = e.target.closest('.chip')
 $('#frows').addEventListener('click', e => { const r = e.target.closest('.row'); if (r) select(r.dataset.id, {scroll: true}) });
 $('#trows').addEventListener('click', e => { const r = e.target.closest('.row'); if (r) select('alles', {tag: r.dataset.tag, st: '', scroll: true}) });
 $('#pend').addEventListener('click', () => select('alles', {tag: '', st: 'pend', scroll: true}));
+$('#parade-link').addEventListener('click', () => select('optochten', {scroll: true}));
+document.addEventListener('visibilitychange', () => { if (!document.hidden && loaded) window.BouwParades.refresh() });
 const setPf = v => { pf = v; try { localStorage.setItem('bouwlijst-pf', pf) } catch (e) {} };
 $('#prows').addEventListener('click', e => { const r = e.target.closest('.row'); if (!r) return; const id = r.dataset.pid; setPf(pf === id ? '' : id); select('alles', {tag: '', st: '', scroll: true}); render() });
 $('#tools').addEventListener('click', e => { const b = e.target.closest('.tg'); if (!b) return; tagF = b.dataset.tag; if (tagF) $('#ag').value = tagF; render() });
