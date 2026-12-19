@@ -24,6 +24,7 @@ const urls = {};      /* foto-pad -> tijdelijke url */
 try { pf = localStorage.getItem('bouwlijst-pf') || '' } catch (e) {}
 const ALL = {id: 'alles', n: 0, name: 'Alle figuren', blurb: 'Alle taken van de hele wagen. Filter op soort werk, bijvoorbeeld Inkoop voor je boodschappenlijst.'};
 const W = () => META.w || 1326, H = () => META.h || 529;
+const dbox = () => DRAW && Array.isArray(DRAW.box) && DRAW.box.length === 4 ? DRAW.box : [0, 0, W(), H()];
 
 const isOwner = () => me && me.role === 'owner';
 const canMark = () => me && (me.role === 'owner' || me.role === 'crew');
@@ -31,6 +32,7 @@ const tagOf = t => Object.hasOwn(TAGS, t) ? TAGS[t] : {l: 'Overig', c: '#8a8a8a'
 const nameOf = id => (members.find(m => m.id === id) || {}).name || '';
 const isPend = t => !t.done && Object.hasOwn(rev, t.id);
 const list = id => id === 'alles' ? tasks : tasks.filter(t => t.fig === id);
+const blockOf = f => { const m = /^(\d+)[a-z]$/i.exec(String(f.n)); return m && !f.note && META.blocks && META.blocks[m[1]] ? m[1] : '' };
 const cnt = a => [a.filter(t => t.done).length, a.length, a.filter(isPend).length];
 const byPerson = t => !pf || (pf === '-' ? !t.who : t.who === pf);
 const today = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()) };
@@ -109,7 +111,7 @@ async function load(t) {
   if (t === 'settings') {
     const {data} = await sb.from('settings').select('key,value');
     const s = Object.fromEntries((data || []).map(r => [r.key, r.value]));
-    META = s.meta || {}; TAGS = s.tags || {}; FIGS = (Array.isArray(s.figs) ? s.figs : []).slice().sort((a, b) => a.n - b.n);
+    META = s.meta || {}; TAGS = s.tags || {}; FIGS = (Array.isArray(s.figs) ? s.figs : []).slice().sort((a, b) => (!!b.note - !!a.note) || String(a.n).localeCompare(String(b.n), 'nl', {numeric: true}));
     byId = Object.fromEntries([ALL, ...FIGS].map(f => [f.id, f]));
     const nd = s.drawing && typeof s.drawing.path === 'string' ? s.drawing : null;
     if (!DRAW || !nd || DRAW.path !== nd.path) {
@@ -148,9 +150,10 @@ function subscribe() {
 
 /* ---------- vaste onderdelen (na laden van instellingen) ---------- */
 function crop(f) {
-  const [x, y, w, h] = f.box || [0, 0, W(), H()], side = Math.min(Math.max(w, h), H());
+  const [x, y, w, h] = f.box || [0, 0, W(), H()], side = Math.min(Math.max(w, h), H()), [bx, by, bw, bh] = dbox();
   const l = Math.max(0, Math.min(W() - side, x + w / 2 - side / 2)), t = Math.max(0, Math.min(H() - side, y + h / 2 - side / 2));
-  return `background-image:url("${drawUrl}");background-size:${W() / side * 100}% ${H() / side * 100}%;background-position:${W() > side ? l / (W() - side) * 100 : 0}% ${H() > side ? t / (H() - side) * 100 : 0}%`;
+  const sw = bw / side, shh = bh / side, ox = (bx - l) / side, oy = (by - t) / side;
+  return `background-image:url("${drawUrl}");background-size:${sw * 100}% ${shh * 100}%;background-position:${sw !== 1 ? ox / (1 - sw) * 100 : 0}% ${shh !== 1 ? oy / (1 - shh) * 100 : 0}%`;
 }
 const thumb = f => f.note ? `<span class="th nt">${I_NOTE}</span>` : f.id !== 'alles' && drawUrl ? `<span class="th" style='${crop(f)}'></span>` : `<span class="th">${f.id === 'alles' ? '∑' : esc(f.n)}</span>`;
 function setupStatic() {
@@ -161,14 +164,17 @@ function setupStatic() {
   svg.innerHTML = '<path id="dim" d="" fill-rule="evenodd" opacity="0"/>' + FIGS.filter(f => f.poly).map(f => `<polygon class="hs" data-id="${esc(f.id)}" points="${esc(f.poly)}" vector-effect="non-scaling-stroke"><title>${esc(f.name)}</title></polygon>`).join('');
   $('#pins').innerHTML = FIGS.filter(f => f.pin).map(f => `<button class="pin" type="button" data-id="${esc(f.id)}" style="left:${f.pin[0] / W() * 100}%;top:${f.pin[1] / H() * 100}%" aria-label="${esc(f.n)}. ${esc(f.name)}">${esc(f.n)}</button>`).join('')
     + FIGS.filter(f => Array.isArray(f.note)).map(f => `<button class="note" type="button" data-id="${esc(f.id)}" style="left:${f.note[0] / W() * 100}%;top:${f.note[1] / H() * 100}%"><b>${esc(f.name)}</b><small data-c></small></button>`).join('');
-  const img = $('#img'), noimg = $('#noimg');
+  const img = $('#img'), noimg = $('#noimg'), art = $('#art'), [bx, by, bw, bh] = dbox();
+  art.style.setProperty('--ar', W() / H()); art.classList.toggle('has', !!drawUrl);
+  Object.assign(img.style, {left: bx / W() * 100 + '%', top: by / H() * 100 + '%', width: bw / W() * 100 + '%', height: bh / H() * 100 + '%'});
   if (drawUrl) { if (img.src !== drawUrl) img.src = drawUrl; img.hidden = false; noimg.hidden = true; svg.style.display = ''; $('#pins').style.display = '' }
   else {
     img.hidden = true; noimg.hidden = false; svg.style.display = 'none'; $('#pins').style.display = 'none';
     noimg.innerHTML = isOwner() ? '<div><p>Er staat nog geen ontwerptekening in.</p><button class="btn" type="button" id="up1">Tekening uploaden</button></div>' : '<p>Er staat nog geen ontwerptekening in. Kies hieronder een figuur.</p>';
   }
   $('#chips').innerHTML = [ALL, ...FIGS].map(f => `<button class="chip" type="button" role="tab" data-id="${esc(f.id)}">${thumb(f)}<span>${esc(f.name)}<small data-c>–</small></span></button>`).join('');
-  $('#frows').innerHTML = FIGS.map(f => `<button class="row" type="button" data-id="${esc(f.id)}"><span class="n${f.note ? ' nt' : ''}">${f.note ? I_NOTE : esc(f.n)}</span><span class="nm">${esc(f.name)}</span><span class="ct" data-c>–</span><span class="bar"><i></i><b></b></span></button>`).join('');
+  let lastB = '';
+  $('#frows').innerHTML = FIGS.map(f => { const b = blockOf(f), h = b && b !== lastB ? `<div class="grp" data-b="${esc(b)}"><span class="bn">${esc(b)}</span><span class="nm">${esc(META.blocks[b])}</span><span class="ct" data-c>–</span></div>` : ''; lastB = b; return h + `<button class="row${b ? ' sub' : ''}" type="button" data-id="${esc(f.id)}"><span class="n${f.note ? ' nt' : ''}">${f.note ? I_NOTE : esc(f.n)}</span><span class="nm">${esc(f.name)}</span><span class="ct" data-c>–</span><span class="bar"><i></i><b></b></span></button>` }).join('');
   const tg = Object.entries(TAGS);
   $('#trows').innerHTML = tg.map(([k, t]) => `<button class="row" type="button" data-tag="${esc(k)}"><span class="n d" style="background:${esc(t.c)}"></span><span class="nm">${esc(t.l)}</span><span class="ct" data-c>–</span><span class="bar"><i style="background:${esc(t.c)}"></i><b></b></span></button>`).join('');
   $('#tools').innerHTML = `<button class="tg" type="button" data-tag="">Alle soorten</button>` + tg.map(([k, t]) => `<button class="tg" type="button" data-tag="${esc(k)}"><i class="dot" style="background:${esc(t.c)}"></i>${esc(t.l)}</button>`).join('');
@@ -212,6 +218,7 @@ function render() {
   if (dim) { if (f.poly) { dim.setAttribute('d', `M0 0H${W()}V${H()}H0Z M${f.poly.trim().split(/\s+/).join(' L')}Z`); dim.setAttribute('opacity', '1') } else dim.setAttribute('opacity', '0') }
   document.querySelectorAll('.chip').forEach(c => { const on = c.dataset.id === sel, [d, n, p] = cnt(list(c.dataset.id)); c.classList.toggle('on', on); c.setAttribute('aria-selected', on); c.querySelector('[data-c]').textContent = `${d}/${n} klaar` + (p ? ` · ${p} wacht` : '') });
   document.querySelectorAll('#frows .row').forEach(r => { const [d, n, p] = cnt(list(r.dataset.id)); r.classList.toggle('on', r.dataset.id === sel); r.querySelector('[data-c]').textContent = `${d}/${n}`; setBar(r, d, p, n); r.querySelector('i').style.background = n && d === n ? 'var(--teal)' : '' });
+  document.querySelectorAll('#frows .grp').forEach(g => { const ids = FIGS.filter(f => blockOf(f) === g.dataset.b).map(f => f.id), [d, n] = cnt(tasks.filter(t => ids.includes(t.fig))); g.querySelector('[data-c]').textContent = `${d}/${n}` });
   document.querySelectorAll('#trows .row').forEach(r => { const [d, n, p] = cnt(tasks.filter(t => t.tag === r.dataset.tag)); r.classList.toggle('on', sel === 'alles' && tagF === r.dataset.tag); r.querySelector('[data-c]').textContent = `${d}/${n}`; setBar(r, d, p, n) });
   forecast();
   /* paneel */
@@ -412,7 +419,7 @@ function qrSvg(url) {
 const figUrl = id => `${baseUrl()}#${id}`;
 $('#qrb').addEventListener('click', () => { const f = byId[sel] || ALL; showLb({html: `<div class="qr">${qrSvg(figUrl(f.id))}</div>`, title: f.name, text: `Scan om de takenlijst te openen:\n${figUrl(f.id)}`}) });
 $('#qrall').addEventListener('click', () => {
-  $('#qrgrid').innerHTML = [...FIGS, ALL].map(f => `<div class="qc" data-id="${esc(f.id)}">${qrSvg(figUrl(f.id))}<div class="nm"><span>${f.id === 'alles' ? '∑' : esc(f.n)}</span>${esc(f.name)}</div><small>Scan voor de takenlijst</small><button type="button">SVG voor laser</button></div>`).join('');
+  $('#qrgrid').innerHTML = [...FIGS, ALL].map(f => `<div class="qc" data-id="${esc(f.id)}">${qrSvg(figUrl(f.id))}<div class="nm"><span>${f.id === 'alles' ? '∑' : f.note ? '✎' : esc(f.n)}</span>${esc(f.name)}</div><small>Scan voor de takenlijst</small><button type="button">SVG voor laser</button></div>`).join('');
   $('#qrsheet').hidden = false;
 });
 $('#qrclose').addEventListener('click', () => { $('#qrsheet').hidden = true });
@@ -420,7 +427,7 @@ $('#qrprint').addEventListener('click', () => window.print());
 $('#qrgrid').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const c = b.closest('.qc'), f = byId[c.dataset.id];
   const blob = new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n` + qrSvg(figUrl(f.id))], {type: 'image/svg+xml'});
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `qr-${String(f.n).padStart(2, '0')}-${f.id}.svg`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `qr-${f.note ? 'briefje' : String(f.n).padStart(2, '0')}-${f.id}.svg`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 });
 
 /* ---------- ploeg (eigenaar) ---------- */

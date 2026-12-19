@@ -44,8 +44,10 @@ header .sub{font-size:14px;opacity:.85}
 .hero{background:var(--cream);color:#22190f;padding-block:12px 8px;border-bottom:1px solid #e6d9bf}
 .hint{font-size:14px;color:#6d6253;margin:0 0 6px}
 .stage{overflow-x:auto;scrollbar-width:thin}
-.art{position:relative;min-width:720px;max-width:1326px;margin:auto}
-.art img{display:block;width:100%;height:auto;user-select:none;-webkit-user-drag:none}
+.hero .wrap{max-width:2240px}
+.art{position:relative;width:100%;min-width:calc(var(--ar,2.5) * clamp(240px,38vh,420px));max-width:calc(var(--ar,2.5) * 529px);margin:auto}
+.art.has{aspect-ratio:var(--ar,2.5)}
+.art img{position:absolute;left:0;top:0;width:100%;height:100%;display:block;user-select:none;-webkit-user-drag:none}
 .art svg,.pins{position:absolute;inset:0;width:100%;height:100%}
 .pins{pointer-events:none}
 .noimg{aspect-ratio:1326/529;display:grid;place-items:center;text-align:center;border:2px dashed #e0d3b5;border-radius:14px;color:#6d6253;padding:16px}
@@ -175,6 +177,10 @@ form.madd select{min-height:46px;font-size:16px;padding:8px;border:1px solid var
 .badge{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;margin-left:4px;border-radius:99px;background:#d6246e;color:#fff;font-size:12px}
 .tools2 #mine.on{background:var(--teal);color:#fff;border-color:var(--teal)}
 .row .n.av{background:var(--mag)}
+.grp{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:10px;padding:14px 8px 4px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
+.grp .bn{width:26px;height:26px;border-radius:7px;border:2px solid var(--teal);color:var(--teal);display:grid;place-items:center;font-size:13px;letter-spacing:0}
+.grp .ct{font-weight:400;letter-spacing:0;text-transform:none;font-size:13px;font-variant-numeric:tabular-nums}
+.row.sub .n{font-size:12px}
 .drawer{position:fixed;inset:0;z-index:10;background:rgba(10,20,22,.45);display:flex;justify-content:flex-end}
 .dpanel{width:min(460px,100%);height:100%;background:var(--card);display:flex;flex-direction:column;box-shadow:-8px 0 30px rgba(0,0,0,.25)}
 .dhead{display:flex;align-items:center;justify-content:space-between;padding:16px 16px 8px 20px;border-bottom:1px solid var(--line)}
@@ -226,7 +232,7 @@ form.madd select{min-height:46px;font-size:16px;padding:8px;border:1px solid var
 
 <div id="app" hidden>
 <section class="hero"><div class="wrap">
-  <p class="hint" id="hint">Klik op een figuur, een nummer of het briefje in de tekening om de takenlijst te openen.</p>
+  <p class="hint" id="hint">Klik op een figuur, een nummer of een briefje in de tekening om de takenlijst te openen.</p>
   <div class="stage"><div class="art" id="art">
     <img id="img" alt="Ontwerptekening van de wagen" hidden>
     <div class="noimg" id="noimg" hidden></div>
