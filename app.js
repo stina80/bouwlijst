@@ -10,6 +10,7 @@ const RM = matchMedia('(prefers-reduced-motion:reduce)');
 const BUCKET = 'bouwlijst';
 const I_ED = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
 const I_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+const I_NOTE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14v12l-6 6H5z"/><path d="M13 21v-6h6M8 8h8M8 12h5"/></svg>';
 const I_CAM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
 
 /* ---------- staat ---------- */
@@ -148,14 +149,15 @@ function crop(f) {
   const l = Math.max(0, Math.min(W() - side, x + w / 2 - side / 2)), t = Math.max(0, Math.min(H() - side, y + h / 2 - side / 2));
   return `background-image:url("${drawUrl}");background-size:${W() / side * 100}% ${H() / side * 100}%;background-position:${W() > side ? l / (W() - side) * 100 : 0}% ${H() > side ? t / (H() - side) * 100 : 0}%`;
 }
-const thumb = f => f.id !== 'alles' && drawUrl ? `<span class="th" style='${crop(f)}'></span>` : `<span class="th">${f.id === 'alles' ? '∑' : esc(f.n)}</span>`;
+const thumb = f => f.note ? `<span class="th nt">${I_NOTE}</span>` : f.id !== 'alles' && drawUrl ? `<span class="th" style='${crop(f)}'></span>` : `<span class="th">${f.id === 'alles' ? '∑' : esc(f.n)}</span>`;
 function setupStatic() {
   $('#title').textContent = META.title || 'Bouwlijst'; $('#sub').textContent = META.sub || '';
   document.title = (META.title ? META.title + ' – ' : '') + 'bouwlijst';
   $('#dlabel').textContent = `dagen tot ${META.deadlineLabel || 'de deadline'}`; $('#days').textContent = daysLeft();
   const svg = $('#hs'); svg.setAttribute('viewBox', `0 0 ${W()} ${H()}`);
   svg.innerHTML = '<path id="dim" d="" fill-rule="evenodd" opacity="0"/>' + FIGS.filter(f => f.poly).map(f => `<polygon class="hs" data-id="${esc(f.id)}" points="${esc(f.poly)}" vector-effect="non-scaling-stroke"><title>${esc(f.name)}</title></polygon>`).join('');
-  $('#pins').innerHTML = FIGS.filter(f => f.pin).map(f => `<button class="pin" type="button" data-id="${esc(f.id)}" style="left:${f.pin[0] / W() * 100}%;top:${f.pin[1] / H() * 100}%" aria-label="${esc(f.n)}. ${esc(f.name)}">${esc(f.n)}</button>`).join('');
+  $('#pins').innerHTML = FIGS.filter(f => f.pin).map(f => `<button class="pin" type="button" data-id="${esc(f.id)}" style="left:${f.pin[0] / W() * 100}%;top:${f.pin[1] / H() * 100}%" aria-label="${esc(f.n)}. ${esc(f.name)}">${esc(f.n)}</button>`).join('')
+    + FIGS.filter(f => Array.isArray(f.note)).map(f => `<button class="note" type="button" data-id="${esc(f.id)}" style="left:${f.note[0] / W() * 100}%;top:${f.note[1] / H() * 100}%"><b>${esc(f.name)}</b><small data-c></small></button>`).join('');
   const img = $('#img'), noimg = $('#noimg');
   if (drawUrl) { if (img.src !== drawUrl) img.src = drawUrl; img.hidden = false; noimg.hidden = true; svg.style.display = ''; $('#pins').style.display = '' }
   else {
@@ -163,7 +165,7 @@ function setupStatic() {
     noimg.innerHTML = isOwner() ? '<div><p>Er staat nog geen ontwerptekening in.</p><button class="btn" type="button" id="up1">Tekening uploaden</button></div>' : '<p>Er staat nog geen ontwerptekening in. Kies hieronder een figuur.</p>';
   }
   $('#chips').innerHTML = [ALL, ...FIGS].map(f => `<button class="chip" type="button" role="tab" data-id="${esc(f.id)}">${thumb(f)}<span>${esc(f.name)}<small data-c>–</small></span></button>`).join('');
-  $('#frows').innerHTML = FIGS.map(f => `<button class="row" type="button" data-id="${esc(f.id)}"><span class="n">${esc(f.n)}</span><span class="nm">${esc(f.name)}</span><span class="ct" data-c>–</span><span class="bar"><i></i><b></b></span></button>`).join('');
+  $('#frows').innerHTML = FIGS.map(f => `<button class="row" type="button" data-id="${esc(f.id)}"><span class="n${f.note ? ' nt' : ''}">${f.note ? I_NOTE : esc(f.n)}</span><span class="nm">${esc(f.name)}</span><span class="ct" data-c>–</span><span class="bar"><i></i><b></b></span></button>`).join('');
   const tg = Object.entries(TAGS);
   $('#trows').innerHTML = tg.map(([k, t]) => `<button class="row" type="button" data-tag="${esc(k)}"><span class="n d" style="background:${esc(t.c)}"></span><span class="nm">${esc(t.l)}</span><span class="ct" data-c>–</span><span class="bar"><i style="background:${esc(t.c)}"></i><b></b></span></button>`).join('');
   $('#tools').innerHTML = `<button class="tg" type="button" data-tag="">Alle soorten</button>` + tg.map(([k, t]) => `<button class="tg" type="button" data-tag="${esc(k)}"><i class="dot" style="background:${esc(t.c)}"></i>${esc(t.l)}</button>`).join('');
@@ -203,6 +205,7 @@ function render() {
   const f = byId[sel] || ALL, dim = $('#dim');
   document.querySelectorAll('.hs').forEach(p => p.classList.toggle('on', p.dataset.id === sel));
   document.querySelectorAll('.pin').forEach(p => p.classList.toggle('on', p.dataset.id === sel));
+  document.querySelectorAll('.note').forEach(n => { const [d, c] = cnt(list(n.dataset.id)); n.classList.toggle('on', n.dataset.id === sel); n.querySelector('[data-c]').textContent = c ? (c - d ? `${c - d} open` : 'alles klaar') : 'nog leeg' });
   if (dim) { if (f.poly) { dim.setAttribute('d', `M0 0H${W()}V${H()}H0Z M${f.poly.trim().split(/\s+/).join(' L')}Z`); dim.setAttribute('opacity', '1') } else dim.setAttribute('opacity', '0') }
   document.querySelectorAll('.chip').forEach(c => { const on = c.dataset.id === sel, [d, n, p] = cnt(list(c.dataset.id)); c.classList.toggle('on', on); c.setAttribute('aria-selected', on); c.querySelector('[data-c]').textContent = `${d}/${n} klaar` + (p ? ` · ${p} wacht` : '') });
   document.querySelectorAll('#frows .row').forEach(r => { const [d, n, p] = cnt(list(r.dataset.id)); r.classList.toggle('on', r.dataset.id === sel); r.querySelector('[data-c]').textContent = `${d}/${n}`; setBar(r, d, p, n); r.querySelector('i').style.background = n && d === n ? 'var(--teal)' : '' });
@@ -385,7 +388,7 @@ $('#madd').addEventListener('submit', async e => {
 });
 
 /* ---------- selectie en bediening ---------- */
-function center() { const f = byId[sel], st = $('.stage'); if (!f || !f.pin || st.scrollWidth <= st.clientWidth) return; st.scrollTo({left: Math.max(0, f.pin[0] / W() * st.scrollWidth - st.clientWidth / 2), behavior: RM.matches ? 'auto' : 'smooth'}) }
+function center() { const f = byId[sel], st = $('.stage'), at = f && (f.pin || f.note); if (!at || st.scrollWidth <= st.clientWidth) return; st.scrollTo({left: Math.max(0, at[0] / W() * st.scrollWidth - st.clientWidth / 2), behavior: RM.matches ? 'auto' : 'smooth'}) }
 function select(id, opt = {}) {
   if (!byId[id]) return;
   if (id !== sel) { tagF = ''; stF = '' }
@@ -396,7 +399,7 @@ function select(id, opt = {}) {
   if (opt.scroll) { const p = $('#panel'); if (p.getBoundingClientRect().top > innerHeight * .55) p.scrollIntoView({behavior: RM.matches ? 'auto' : 'smooth', block: 'start'}) }
 }
 $('#hs').addEventListener('click', e => { const p = e.target.closest('.hs'); if (p) select(p.dataset.id, {scroll: true}) });
-$('#pins').addEventListener('click', e => { const p = e.target.closest('.pin'); if (p) select(p.dataset.id, {scroll: true}) });
+$('#pins').addEventListener('click', e => { const p = e.target.closest('.pin, .note'); if (p) select(p.dataset.id, {scroll: true}) });
 $('#chips').addEventListener('click', e => { const c = e.target.closest('.chip'); if (c) select(c.dataset.id) });
 $('#frows').addEventListener('click', e => { const r = e.target.closest('.row'); if (r) select(r.dataset.id, {scroll: true}) });
 $('#trows').addEventListener('click', e => { const r = e.target.closest('.row'); if (r) select('alles', {tag: r.dataset.tag, st: '', scroll: true}) });

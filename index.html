@@ -56,9 +56,16 @@ header .sub{font-size:14px;opacity:.85}
 .pin{pointer-events:auto;position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:2px solid #fff;background:#0e6b70;color:#fff;font-weight:700;font-size:14px;line-height:1;box-shadow:0 2px 8px rgba(0,0,0,.35);display:grid;place-items:center;padding:0;transition:transform .2s}
 .pin::after{content:"";position:absolute;inset:-8px}
 .pin.on{background:#d6246e;transform:scale(1.2)}
+.note{pointer-events:auto;position:absolute;transform:translate(-50%,-50%) rotate(-3deg);min-width:118px;padding:12px 16px 9px;border:1px solid #e3c560;border-radius:3px 3px 10px 3px;background:#fdeaa0;color:#3a2a08;box-shadow:0 4px 12px rgba(60,40,0,.25);text-align:center;line-height:1.15;transition:transform .2s}
+.note::before{content:"";position:absolute;top:-6px;left:50%;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:#d6246e;box-shadow:0 1px 2px rgba(0,0,0,.4)}
+.note b{display:block;font-family:Rye,Georgia,serif;font-weight:400;font-size:17px}
+.note small{display:block;font-size:13px;margin-top:2px}
+.note:hover{transform:translate(-50%,-50%) rotate(0deg) scale(1.05)}
+.note.on{outline:3px solid #d6246e;outline-offset:2px;transform:translate(-50%,-50%) rotate(0deg) scale(1.05)}
 .chips{display:flex;gap:8px;overflow-x:auto;padding:10px 0 6px;scroll-snap-type:x proximity}
 .chip{flex:none;display:flex;align-items:center;gap:8px;padding:5px 14px 5px 5px;min-height:50px;border-radius:12px;border:1px solid #e6d9bf;background:#fff;color:#22190f;text-align:left;font-size:14px;font-weight:600;scroll-snap-align:start}
 .th{width:38px;height:38px;border-radius:8px;background:#f3ead6 no-repeat;flex:none;display:grid;place-items:center;font-family:Rye,serif;font-size:18px;color:#0e6b70}
+.th.nt{background:#fdeaa0;color:#8a5a00}.th.nt svg{width:60%;height:60%}
 .chip small{display:block;font-size:13px;font-weight:500;color:#6d6253}
 .chip.on{background:#0e6b70;color:#fbf6ea;border-color:transparent}.chip.on small{color:#cfe6e2}
 
@@ -126,6 +133,7 @@ aside h3{font-size:24px;margin-bottom:10px}
 .row:hover{background:var(--line)}
 .row.on{background:light-dark(#f9dde9,#3d2434)}
 .row .n{width:26px;height:26px;border-radius:50%;background:var(--teal);color:#fff;font-size:13px;font-weight:700;display:grid;place-items:center}
+.row .n.nt{background:#fdeaa0;color:#8a5a00}.row .n.nt svg{width:15px;height:15px}
 .row .n.d{width:12px;height:12px;margin:auto}
 .row .nm{font-weight:600;font-size:15px}
 .row .ct{font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums}
@@ -192,7 +200,7 @@ form.madd select{min-height:46px;font-size:16px;padding:8px;border:1px solid var
 
 <div id="app" hidden>
 <section class="hero"><div class="wrap">
-  <p class="hint" id="hint">Klik op een figuur of een nummer in de tekening om de takenlijst te openen.</p>
+  <p class="hint" id="hint">Klik op een figuur, een nummer of het briefje in de tekening om de takenlijst te openen.</p>
   <div class="stage"><div class="art" id="art">
     <img id="img" alt="Ontwerptekening van de wagen" hidden>
     <div class="noimg" id="noimg" hidden></div>
