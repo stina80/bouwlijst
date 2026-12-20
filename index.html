@@ -252,6 +252,7 @@ form.madd select{min-height:46px;font-size:16px;padding:8px;border:1px solid var
     <div><b id="days">–</b><span id="dlabel">dagen</span></div>
     <button class="hb" id="msgb" type="button">Berichten <b class="badge" id="msgn" hidden>0</b></button>
     <button class="hb" id="parade-link" type="button" hidden>Optochten</button>
+    <button class="hb" id="parade-admin-link" type="button" hidden aria-haspopup="dialog">Admin</button>
     <button class="hb" id="qrall" type="button" hidden>QR-kaartjes</button>
     <button class="hb" id="drawb" type="button" hidden>Tekening</button>
     <button class="hb" id="logout" type="button">Uitloggen</button>
@@ -329,6 +330,10 @@ form.madd select{min-height:46px;font-size:16px;padding:8px;border:1px solid var
     </div>
   </aside>
 </main>
+<dialog id="parade-admin-dialog" aria-labelledby="parade-admin-title">
+  <div class="parade-admin-header"><h2 id="parade-admin-title">Admin · Optochten</h2><button class="btn sec" id="parade-admin-close" type="button" autofocus>Sluiten</button></div>
+  <div id="parade-admin-content"></div>
+</dialog>
 </div>
 
 <div class="drawer" id="msgs" hidden><div class="dpanel" role="dialog" aria-modal="true" aria-labelledby="msgt">
