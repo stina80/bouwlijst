@@ -14,7 +14,14 @@
 .parade-answer:disabled { opacity: .65; cursor: wait; }
 #parade-tasks-title { margin-top: 25px; font-size: 18px; }
 #parade-link.parade-incomplete { background: #f3c558; color: #392705; font-weight: 700; }
-.parade-admin { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 18px; }
+#parade-admin-dialog { box-sizing: border-box; width: min(960px,calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px); padding: 0; border: 1px solid var(--line); border-radius: 16px; background: var(--card); color: var(--ink); overflow-y: auto; }
+#parade-admin-dialog::backdrop { background: rgba(10,20,22,.62); }
+.parade-admin-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 18px 22px; border-bottom: 1px solid var(--line); }
+.parade-admin-header h2 { font-size: clamp(19px,4vw,27px); }
+#parade-admin-content { padding: 20px 22px 24px; }
+#parade-admin-content h3 { font-size: 20px; margin: 0 0 8px; }
+#parade-admin-content p { margin: 6px 0 12px; }
+.parade-admin { margin: 0; }
 .parade-admin-head { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .parade-scroll { overflow-x: auto; }
 .parade-table { border-collapse: collapse; min-width: 550px; width: 100%; text-align: center; font-size: 13px; }
@@ -26,7 +33,17 @@
 .parade-status.no { color: light-dark(#a01d31,#ffc7cc); background: light-dark(#fbe7ea,#55252b); }
 .parade-status.unanswered { color: light-dark(#754001,#ffe1a3); background: light-dark(#fff3d6,#493411); }
 .parade-mail { display: grid; gap: 8px; margin-top: 20px; }
+.parade-mail { border-top: 1px solid var(--line); padding-top: 20px; }
 .parade-mail input { width: 100%; min-height: 44px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
 .parade-mail small { color: var(--mut); }
 .parade-error { color: var(--mag); font-weight: 700; }
+.parade-reminders { border-top: 1px solid var(--line); padding-top: 20px; margin-top: 22px; }
+.parade-reminder-list { list-style: none; padding: 0; margin: 12px 0 0; }
+.parade-reminder-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.parade-reminder-row strong, .parade-reminder-row small { display: block; overflow-wrap: anywhere; }
+.parade-reminder-row small { color: var(--mut); margin-top: 2px; }
+.parade-whatsapp { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 9px; border: 1px solid #17643c; padding: 9px 14px; background: #196b42; color: #fff; font-weight: 700; font-size: 14px; text-decoration: none; white-space: nowrap; }
+.parade-whatsapp:hover { background: #12552f; }
+.parade-whatsapp[aria-disabled="true"] { opacity: .55; }
+@media (max-width: 600px) { #parade-admin-dialog { width: calc(100vw - 12px); max-height: calc(100dvh - 12px); } .parade-admin-header, #parade-admin-content { padding: 14px; } .parade-whatsapp { padding: 8px 10px; } }
 @media (max-width: 400px) { .parade-choice { gap: 6px; } .parade-answer { min-width: 52px; padding: 8px; } }

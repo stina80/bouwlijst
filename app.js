@@ -97,6 +97,7 @@ async function claim(code) {
   return false;
 }
 function showLogin(msg) {
+  window.BouwParades?.hideAdmin();
   $('#app').hidden = true; $('#stats').hidden = true; $('#login').hidden = false;
   $('#lerr').textContent = msg || ''; if (!$('#lf').hidden) $('#lc').focus();
 }
