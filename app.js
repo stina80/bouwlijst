@@ -412,6 +412,7 @@ const ops = {
   async add(o) { if (await run(T().insert(o))) later('tasks') },
   async edit(t, text) { if (await run(T().update({text}).eq('id', t.id))) later('tasks') },
   async notes(t, v) { if (await run(T().update({notes: v || null}).eq('id', t.id), 'Notities opgeslagen')) later('tasks') },
+  async tag(t, k) { if (await run(T().update({tag: k}).eq('id', t.id), 'Soort werk: ' + tagOf(k).l)) later('tasks'); else renderTask(true) },
   async who(t, w) { if (await run(T().update({who: w || null}).eq('id', t.id))) later('tasks') },
   async del(t) {
     const copy = {...t};
@@ -465,7 +466,7 @@ function stateText(t) {
 function renderTask(first) {
   if (!openT) return;
   const t = find(openT); if (!t) { closeTask(); return }
-  const ta = $('#tdn'); if (!first && ta && document.activeElement === ta) return;
+  const ae = document.activeElement; if (!first && ae && (ae.id === 'tdn' || ae.id === 'tdtag')) return;
   const f = byId[t.fig], g = tagOf(t.tag), own = canEdit(), pd = isPend(t), ps = photosOf(t);
   $('#tdfig').textContent = f ? f.name : 'Taak'; $('#tdfig').dataset.fig = f ? f.id : '';
   const so = stOf(t), act = so === 'done' ? (own ? '<button class="btn sec" type="button" data-a="reopen">Weer openzetten</button>' : '')
@@ -476,6 +477,7 @@ function renderTask(first) {
   $('#tdb').innerHTML = `<h2 class="tdt" id="tdt">${esc(t.text)}</h2>
     <p class="tdm"><span class="stp s-${stOf(t)}">${ST_L[stOf(t)]}</span> <i class="dot" style="background:${esc(g.c)}"></i> ${esc(g.l)}${t.who && nameOf(t.who) ? ' · <b>' + esc(nameOf(t.who)) + '</b>' : ''}${stateText(t) ? ' · ' + esc(stateText(t)) : ''}</p>
     ${act ? `<div class="tda">${act}</div>` : ''}
+    ${own ? `<label class="tdh tdtl" for="tdtag">Soort werk</label><select id="tdtag" class="tdtag">${Object.hasOwn(TAGS, t.tag) ? '' : '<option value="" selected disabled>Kies soort werk</option>'}${Object.entries(TAGS).map(([k, x]) => `<option value="${esc(k)}"${k === t.tag ? ' selected' : ''}>${esc(x.l)}</option>`).join('')}</select>` : ''}
     <h3 class="tdh">Notities</h3>
     ${own ? `<textarea id="tdn" maxlength="2000" rows="4" placeholder="Waar ligt het, hoe moet het, waar moet je op letten…" aria-label="Notities"></textarea>` : t.notes ? `<p class="tdnote">${esc(t.notes)}</p>` : '<p class="small">Nog geen notities.</p>'}
     <h3 class="tdh">Foto's${ps.length ? ` (${ps.length})` : ''}</h3>
@@ -517,6 +519,7 @@ $('#td').addEventListener('click', async e => {
   else if (k === 'reopen' && canEdit()) ops.reopen(t);
 });
 $('#td').addEventListener('change', e => { if (e.target.id === 'tdn' && canEdit()) { const t = find(openT), v = e.target.value.trim(); if (t && v !== (t.notes || '')) ops.notes(t, v.slice(0, 2000)) } });
+$('#td').addEventListener('change', e => { if (e.target.id !== 'tdtag' || !canEdit()) return; const t = find(openT), k = e.target.value; e.target.blur(); if (t && Object.hasOwn(TAGS, k) && k !== t.tag) ops.tag(t, k) });
 $('#tdfile').addEventListener('change', async e => {
   const files = [...(e.target.files || [])], t = openT && find(openT); e.target.value = '';
   if (!files.length || !t || !(canMark() || canEdit())) return;
