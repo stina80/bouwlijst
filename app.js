@@ -384,6 +384,8 @@ async function signPhotos() {
 }
 
 /* ---------- schrijven ---------- */
+const tagOpts = t => (Object.hasOwn(TAGS, t.tag) ? '' : '<option value="" selected disabled>Kies soort werk</option>') + Object.entries(TAGS).map(([k, x]) => `<option value="${esc(k)}"${k === t.tag ? ' selected' : ''}>${esc(x.l)}</option>`).join('');
+const figOpts = t => (byId[t.fig] ? '' : '<option value="" selected disabled>Kies een figuur</option>') + FIGS.map(f => `<option value="${esc(f.id)}"${f.id === t.fig ? ' selected' : ''}>${f.note || f.parent ? '' : esc(f.n) + ' '}${esc(f.name)}</option>`).join('');
 const find = id => tasks.find(t => t.id === id);
 function step(t) {
   const so = stOf(t);
@@ -410,9 +412,12 @@ const ops = {
   async reopen(t) { if (await run(T().update({done: false, done_at: null, done_by: null, checked_by: null}).eq('id', t.id))) later('tasks'); else render() },
   async reject(t) { if (await run(R().delete().eq('task_id', t.id))) later('reviews') },
   async add(o) { if (await run(T().insert(o))) later('tasks') },
-  async edit(t, text) { if (await run(T().update({text}).eq('id', t.id))) later('tasks') },
+  async edit(t, o) {
+    if (o.fig) o.sort = Math.max(0, ...tasks.filter(x => x.fig === o.fig).map(x => x.sort || 0)) + 10;
+    const msg = o.fig ? 'Verplaatst naar ' + byId[o.fig].name : o.tag ? 'Soort werk: ' + tagOf(o.tag).l : 'Taak aangepast';
+    if (await run(T().update(o).eq('id', t.id), msg)) later('tasks'); else { render(); renderTask(true) }
+  },
   async notes(t, v) { if (await run(T().update({notes: v || null}).eq('id', t.id), 'Notities opgeslagen')) later('tasks') },
-  async tag(t, k) { if (await run(T().update({tag: k}).eq('id', t.id), 'Soort werk: ' + tagOf(k).l)) later('tasks'); else renderTask(true) },
   async who(t, w) { if (await run(T().update({who: w || null}).eq('id', t.id))) later('tasks') },
   async del(t) {
     const copy = {...t};
@@ -466,7 +471,7 @@ function stateText(t) {
 function renderTask(first) {
   if (!openT) return;
   const t = find(openT); if (!t) { closeTask(); return }
-  const ae = document.activeElement; if (!first && ae && (ae.id === 'tdn' || ae.id === 'tdtag')) return;
+  const ae = document.activeElement; if (!first && ae && (ae.id === 'tdn' || ae.id === 'tdtag' || ae.id === 'tdmove')) return;
   const f = byId[t.fig], g = tagOf(t.tag), own = canEdit(), pd = isPend(t), ps = photosOf(t);
   $('#tdfig').textContent = f ? f.name : 'Taak'; $('#tdfig').dataset.fig = f ? f.id : '';
   const so = stOf(t), act = so === 'done' ? (own ? '<button class="btn sec" type="button" data-a="reopen">Weer openzetten</button>' : '')
@@ -477,7 +482,7 @@ function renderTask(first) {
   $('#tdb').innerHTML = `<h2 class="tdt" id="tdt">${esc(t.text)}</h2>
     <p class="tdm"><span class="stp s-${stOf(t)}">${ST_L[stOf(t)]}</span> <i class="dot" style="background:${esc(g.c)}"></i> ${esc(g.l)}${t.who && nameOf(t.who) ? ' · <b>' + esc(nameOf(t.who)) + '</b>' : ''}${stateText(t) ? ' · ' + esc(stateText(t)) : ''}</p>
     ${act ? `<div class="tda">${act}</div>` : ''}
-    ${own ? `<label class="tdh tdtl" for="tdtag">Soort werk</label><select id="tdtag" class="tdtag">${Object.hasOwn(TAGS, t.tag) ? '' : '<option value="" selected disabled>Kies soort werk</option>'}${Object.entries(TAGS).map(([k, x]) => `<option value="${esc(k)}"${k === t.tag ? ' selected' : ''}>${esc(x.l)}</option>`).join('')}</select>` : ''}
+    ${own ? `<div class="tdsel"><label>Soort werk<select id="tdtag" class="tdtag">${tagOpts(t)}</select></label><label>Figuur<select id="tdmove" class="tdtag">${figOpts(t)}</select></label></div>` : ''}
     <h3 class="tdh">Notities</h3>
     ${own ? `<textarea id="tdn" maxlength="2000" rows="4" placeholder="Waar ligt het, hoe moet het, waar moet je op letten…" aria-label="Notities"></textarea>` : t.notes ? `<p class="tdnote">${esc(t.notes)}</p>` : '<p class="small">Nog geen notities.</p>'}
     <h3 class="tdh">Foto's${ps.length ? ` (${ps.length})` : ''}</h3>
@@ -519,7 +524,8 @@ $('#td').addEventListener('click', async e => {
   else if (k === 'reopen' && canEdit()) ops.reopen(t);
 });
 $('#td').addEventListener('change', e => { if (e.target.id === 'tdn' && canEdit()) { const t = find(openT), v = e.target.value.trim(); if (t && v !== (t.notes || '')) ops.notes(t, v.slice(0, 2000)) } });
-$('#td').addEventListener('change', e => { if (e.target.id !== 'tdtag' || !canEdit()) return; const t = find(openT), k = e.target.value; e.target.blur(); if (t && Object.hasOwn(TAGS, k) && k !== t.tag) ops.tag(t, k) });
+$('#td').addEventListener('change', e => { if (e.target.id !== 'tdtag' || !canEdit()) return; const t = find(openT), k = e.target.value; e.target.blur(); if (t && Object.hasOwn(TAGS, k) && k !== t.tag) ops.edit(t, {tag: k}) });
+$('#td').addEventListener('change', e => { if (e.target.id !== 'tdmove' || !canEdit()) return; const t = find(openT), k = e.target.value; e.target.blur(); if (t && k !== 'alles' && byId[k] && k !== t.fig) ops.edit(t, {fig: k}) });
 $('#tdfile').addEventListener('change', async e => {
   const files = [...(e.target.files || [])], t = openT && find(openT); e.target.value = '';
   if (!files.length || !t || !(canMark() || canEdit())) return;
@@ -637,13 +643,25 @@ L.addEventListener('click', e => {
   else if (e.target.closest('.e')) startEdit(li, t);
 });
 function startEdit(li, t) {
-  editing = t.id; li.innerHTML = `<input class="ed" maxlength="200" aria-label="Taak bewerken"><button class="ib x" type="button" aria-label="Annuleren">${I_X}</button>`;
-  const inp = li.querySelector('input'); inp.value = t.text; inp.focus(); inp.select();
+  editing = t.id;
+  li.innerHTML = `<form class="edf"><input class="ed" maxlength="200" aria-label="Taak bewerken"><label>Soort werk<select class="edt tdtag">${tagOpts(t)}</select></label><label>Figuur<select class="edg tdtag">${figOpts(t)}</select></label><div class="eda"><button class="btn" type="submit">Opslaan</button><button class="btn sec" type="button">Annuleren</button></div></form>`;
+  const form = li.querySelector('form'), inp = li.querySelector('.ed'), ts = li.querySelector('.edt'), fs = li.querySelector('.edg');
+  inp.value = t.text; inp.focus();
   let done = false;
-  const end = save => { if (done) return; done = true; const v = inp.value.trim(); editing = null; if (save && v && v !== t.text) ops.edit(t, v.slice(0, 200)); render() };
-  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); end(true) } if (e.key === 'Escape') end(false) });
-  inp.addEventListener('blur', () => setTimeout(() => end(true), 0));
-  li.querySelector('.x').addEventListener('mousedown', e => { e.preventDefault(); end(false) });
+  const outside = e => { if (!li.contains(e.target)) end(true) };
+  const end = save => {
+    if (done) return; done = true; editing = null; document.removeEventListener('click', outside, true);
+    const o = {}, v = inp.value.trim().slice(0, 200);
+    if (v && v !== t.text) o.text = v;
+    if (Object.hasOwn(TAGS, ts.value) && ts.value !== t.tag) o.tag = ts.value;
+    if (byId[fs.value] && fs.value !== t.fig) o.fig = fs.value;
+    if (save && Object.keys(o).length) ops.edit(t, o);
+    setTimeout(render, 0);
+  };
+  form.addEventListener('submit', e => { e.preventDefault(); end(true) });
+  form.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(false) } });
+  form.querySelector('.sec').addEventListener('click', e => { e.stopPropagation(); end(false) });
+  setTimeout(() => { if (!done) document.addEventListener('click', outside, true) }, 0);
 }
 $('#add').addEventListener('submit', e => {
   e.preventDefault(); const text = $('#at').value.trim(); if (!text || !canEdit()) return;
