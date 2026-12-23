@@ -415,9 +415,10 @@ const ops = {
   async edit(t, o) {
     if (o.fig) o.sort = Math.max(0, ...tasks.filter(x => x.fig === o.fig).map(x => x.sort || 0)) + 10;
     const msg = o.fig ? 'Verplaatst naar ' + byId[o.fig].name : o.tag ? 'Soort werk: ' + tagOf(o.tag).l : 'Taak aangepast';
-    if (await run(T().update(o).eq('id', t.id), msg)) later('tasks'); else { render(); renderTask(true) }
+    if (await run(T().update(o).eq('id', t.id), msg)) { later('tasks'); return true }
+    render(); renderTask(true); return false;
   },
-  async notes(t, v) { if (await run(T().update({notes: v || null}).eq('id', t.id), 'Notities opgeslagen')) later('tasks') },
+  async notes(t, v) { const ok = await run(T().update({notes: v || null}).eq('id', t.id), 'Notities opgeslagen'); if (ok) later('tasks'); return ok },
   async who(t, w) { if (await run(T().update({who: w || null}).eq('id', t.id))) later('tasks') },
   async del(t) {
     const copy = {...t};
@@ -461,6 +462,7 @@ $('#noimg').addEventListener('click', e => { if (e.target.id === 'up1') pickDraw
 
 /* ---------- taakdetail: notities en foto's ---------- */
 function openTask(id) { openT = id; $('#td').hidden = false; renderTask(true); }
+let saving = Promise.resolve(true); /* laatste opslag in het taakscherm; de knop wacht hierop */
 function closeTask() { openT = null; $('#td').hidden = true; }
 function stateText(t) {
   if (t.done) return 'Klaar' + (t.done_at ? ' sinds ' + fmtDate(t.done_at) : '') + (t.done_by ? ` · gedaan door ${nameOf(t.done_by) || 'iemand'}, gecheckt door ${nameOf(t.checked_by) || 'iemand'}` : '');
@@ -473,6 +475,7 @@ function renderTask(first) {
   const t = find(openT); if (!t) { closeTask(); return }
   const ae = document.activeElement; if (!first && ae && (ae.id === 'tdn' || ae.id === 'tdtag' || ae.id === 'tdmove')) return;
   const f = byId[t.fig], g = tagOf(t.tag), own = canEdit(), pd = isPend(t), ps = photosOf(t);
+  $('#tdsave').textContent = own ? 'Opslaan en sluiten' : 'Sluiten';
   $('#tdfig').textContent = f ? f.name : 'Taak'; $('#tdfig').dataset.fig = f ? f.id : '';
   const so = stOf(t), act = so === 'done' ? (own ? '<button class="btn sec" type="button" data-a="reopen">Weer openzetten</button>' : '')
     : so === 'pend' ? (canCheck(t) ? '<button class="btn" type="button" data-a="ok">Good to go</button><button class="btn sec" type="button" data-a="no">Nog niet</button>' : myReport(t) ? '<button class="btn sec" type="button" data-a="mark">Melding intrekken</button>' : '')
@@ -497,6 +500,12 @@ function showPhoto(t, i) {
     buttons: ps.length > 1 ? [{label: 'Vorige', sec: true, fn: () => showPhoto(t, (i - 1 + ps.length) % ps.length)}, {label: 'Volgende', fn: () => showPhoto(t, (i + 1) % ps.length)}] : []});
 }
 $('#tdx').addEventListener('click', closeTask);
+$('#tdsave').addEventListener('click', async e => {
+  const b = e.currentTarget, id = openT; if (!canEdit()) { closeTask(); return }
+  const ae = document.activeElement; if (ae && ae !== b && $('#tdb').contains(ae)) ae.blur();
+  b.disabled = true; const ok = await saving; b.disabled = false; saving = Promise.resolve(true);
+  if (ok && openT === id) { closeTask(); toast('Opgeslagen') }
+});
 $('#td').addEventListener('error', e => { if (e.target.tagName === 'IMG') { const b = e.target.closest('.tph'); if (b) { b.classList.add('broken'); e.target.remove() } } }, true);
 $('#td').addEventListener('click', async e => {
   if (e.target.id === 'td') { closeTask(); return }
@@ -523,9 +532,9 @@ $('#td').addEventListener('click', async e => {
   else if (k === 'no' && canCheck(t)) ops.reject(t);
   else if (k === 'reopen' && canEdit()) ops.reopen(t);
 });
-$('#td').addEventListener('change', e => { if (e.target.id === 'tdn' && canEdit()) { const t = find(openT), v = e.target.value.trim(); if (t && v !== (t.notes || '')) ops.notes(t, v.slice(0, 2000)) } });
-$('#td').addEventListener('change', e => { if (e.target.id !== 'tdtag' || !canEdit()) return; const t = find(openT), k = e.target.value; e.target.blur(); if (t && Object.hasOwn(TAGS, k) && k !== t.tag) ops.edit(t, {tag: k}) });
-$('#td').addEventListener('change', e => { if (e.target.id !== 'tdmove' || !canEdit()) return; const t = find(openT), k = e.target.value; e.target.blur(); if (t && k !== 'alles' && byId[k] && k !== t.fig) ops.edit(t, {fig: k}) });
+$('#td').addEventListener('change', e => { if (e.target.id === 'tdn' && canEdit()) { const t = find(openT), v = e.target.value.trim(); if (t && v !== (t.notes || '')) saving = ops.notes(t, v.slice(0, 2000)) } });
+$('#td').addEventListener('change', e => { if (e.target.id !== 'tdtag' || !canEdit()) return; const t = find(openT), k = e.target.value; e.target.blur(); if (t && Object.hasOwn(TAGS, k) && k !== t.tag) saving = ops.edit(t, {tag: k}) });
+$('#td').addEventListener('change', e => { if (e.target.id !== 'tdmove' || !canEdit()) return; const t = find(openT), k = e.target.value; e.target.blur(); if (t && k !== 'alles' && byId[k] && k !== t.fig) saving = ops.edit(t, {fig: k}) });
 $('#tdfile').addEventListener('change', async e => {
   const files = [...(e.target.files || [])], t = openT && find(openT); e.target.value = '';
   if (!files.length || !t || !(canMark() || canEdit())) return;

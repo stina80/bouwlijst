@@ -219,6 +219,7 @@ form.madd select{min-height:46px;font-size:16px;padding:8px;border:1px solid var
 .mrow select{min-height:42px;font-size:16px;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);max-width:200px}
 .mlist{list-style:none;margin:8px 0 0;padding:0;border-top:1px solid var(--line)}
 .msg{padding:12px 0;border-bottom:1px solid var(--line)}
+.dfoot{flex:none;padding:10px 20px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--card)}.dfoot .btn{width:100%}
 .tdt{font-size:24px;line-height:1.2;margin:4px 0 6px}
 .tdm{font-size:14px;color:var(--mut);margin:0 0 12px}
 .tda{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}
@@ -242,6 +243,7 @@ form.madd select{min-height:46px;font-size:16px;padding:8px;border:1px solid var
 .ma{display:flex;flex-wrap:wrap;gap:6px}
 .ma button{min-height:34px;padding:2px 12px;border:1px solid var(--line);border-radius:99px;background:transparent;font-size:13px}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 10px 8px 16px;border-radius:12px;display:flex;gap:12px;align-items:center;box-shadow:0 6px 24px rgba(0,0,0,.25);font-size:15px;z-index:12;max-width:calc(100% - 32px)}
+body:has(#td:not([hidden])) .toast{bottom:calc(84px + env(safe-area-inset-bottom))}
 .toast button{border:0;background:transparent;color:var(--gold);font-weight:700;min-height:40px;padding:0 8px}
 </style>
 <script src="config.js"></script>
@@ -355,6 +357,7 @@ form.madd select{min-height:46px;font-size:16px;padding:8px;border:1px solid var
 <div class="drawer" id="td" hidden><div class="dpanel" role="dialog" aria-modal="true" aria-labelledby="tdt">
   <div class="dhead"><button class="tg" type="button" id="tdfig">Taak</button><button class="ib" type="button" id="tdx" aria-label="Sluiten"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
   <div class="dbody" id="tdb"></div>
+  <div class="dfoot"><button class="btn" type="button" id="tdsave">Opslaan en sluiten</button></div>
 </div></div>
 <div class="lb" id="lb" hidden><div class="lbin" role="dialog" aria-modal="true" aria-labelledby="lbt"><div id="lbm"></div><h3 id="lbt"></h3><p id="lbp"></p><div class="row2" id="lbb"></div></div></div>
 <div class="qrsheet" id="qrsheet" hidden>
@@ -369,6 +372,6 @@ form.madd select{min-height:46px;font-size:16px;padding:8px;border:1px solid var
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js" integrity="sha384-e9EFD6BGC90bkW9aDV5xbbBfzwN7G8YImHao2lfLVKV/hPB0E0go+H3I64h7oHtA" crossorigin="anonymous"></script>
 <script src="parades.js"></script>
-<script src="app.js?v=20261222b"></script>
+<script src="app.js?v=20261223a"></script>
 </body>
 </html>
