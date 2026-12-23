@@ -112,7 +112,7 @@ $('#logout').addEventListener('click', async () => {
 
 async function start(who) {
   me = who; $('#login').hidden = true; $('#app').hidden = false; $('#stats').hidden = false;
-  $('#qrall').hidden = !isOwner(); $('#drawb').hidden = !isOwner();
+  $('#qrall').hidden = !isOwner(); $('#drawb').hidden = !isOwner(); $('#catlink').hidden = !isOwner();
   await Promise.all([load('settings'), load('tasks'), load('reviews'), load('members'), load('messages'), load('task_photos')]);
   if (isOwner()) await loadMemList();
   loaded = true;
@@ -127,7 +127,7 @@ async function load(t) {
   if (t === 'settings') {
     const {data} = await sb.from('settings').select('key,value');
     const s = Object.fromEntries((data || []).map(r => [r.key, r.value]));
-    META = s.meta || {}; TAGS = s.tags || {}; FIGS = (Array.isArray(s.figs) ? s.figs : []).slice().sort((a, b) => (!!b.note - !!a.note) || String(a.n).localeCompare(String(b.n), 'nl', {numeric: true}));
+    META = s.meta || {}; TAGS = Object.fromEntries(Object.entries(s.tags || {}).sort((a, b) => (a[1].o ?? 999) - (b[1].o ?? 999))); FIGS = (Array.isArray(s.figs) ? s.figs : []).slice().sort((a, b) => (!!b.note - !!a.note) || String(a.n).localeCompare(String(b.n), 'nl', {numeric: true}));
     byId = Object.fromEntries([ALL, ...FIGS].map(f => [f.id, f]));
     KIDS = {}; PARENT = {};
     FIGS.forEach(f => { const m = /^(\d+)[a-z]$/i.exec(String(f.n)), p = f.parent ? FIGS.find(g => g.id === f.parent && g !== f) : m && !f.note && FIGS.find(g => !g.note && String(g.n) === m[1]); if (p) { PARENT[f.id] = p.id; (KIDS[p.id] = KIDS[p.id] || []).push(f.id) } });
@@ -137,7 +137,8 @@ async function load(t) {
       DRAW = nd; drawUrl = '';
       if (DRAW) { const r = await sb.storage.from(BUCKET).createSignedUrl(DRAW.path, 60 * 60 * 12); drawUrl = r.data ? r.data.signedUrl : '' }
     }
-    setupStatic();
+    if (tagF && !Object.hasOwn(TAGS, tagF)) tagF = '';
+    setupStatic(); if ($('#parade-admin-dialog').open && !catDirty) openCats();
   }
   if (t === 'tasks') { const {data, error} = await sb.from('tasks').select('*').order('sort'); if (!error) tasks = data || [] }
   if (t === 'reviews') { const {data, error} = await sb.from('reviews').select('*'); if (!error) rev = Object.fromEntries((data || []).map(r => [r.task_id, r])) }
@@ -156,7 +157,7 @@ function later(t) {
     if (ts.includes('members')) {
       const w = await sb.rpc('whoami');
       if (!w.data) { showLogin('Je toegang is ingetrokken of je code is vernieuwd. Vraag de eigenaar om een nieuwe code.'); return }
-      me = w.data; $('#qrall').hidden = !isOwner(); $('#drawb').hidden = !isOwner(); if (isOwner()) await loadMemList();
+      me = w.data; $('#qrall').hidden = !isOwner(); $('#drawb').hidden = !isOwner(); $('#catlink').hidden = !isOwner(); if (isOwner()) await loadMemList();
     }
     render();
   }, 250);
@@ -459,6 +460,69 @@ $('#dfile').addEventListener('change', async e => {
 const pickDrawing = () => { if (isOwner()) $('#dfile').click() };
 $('#drawb').addEventListener('click', () => showLb({title: 'Ontwerptekening', text: 'Upload een nieuwe versie van de tekening. De klikbare vlakken blijven op dezelfde plek staan, dus gebruik dezelfde opbouw en verhouding.', buttons: [{label: 'Nieuwe tekening kiezen', fn: () => { hideLb(); pickDrawing() }}]}));
 $('#noimg').addEventListener('click', e => { if (e.target.id === 'up1') pickDrawing() });
+
+/* ---------- categorieën beheren (admin) ---------- */
+let cats = [], catDirty = false, catBusy = false;
+const catN = k => tasks.filter(t => t.tag === k).length;
+const taken = n => n === 1 ? '1 taak' : n + ' taken';
+function catMsg(m, bad) { const e = $('#catmsg'); e.textContent = m || ''; e.classList.toggle('bad', !!bad) }
+function catState() { $('#catsave').disabled = !catDirty || catBusy; $('#catreset').hidden = !catDirty; }
+function openCats() {
+  if (!catDirty) cats = Object.entries(TAGS).map(([k, t]) => ({k, l: t.l, c: t.c, del: false, to: ''}));
+  renderCats();
+}
+function renderCats() {
+  $('#catrows').innerHTML = cats.map((c, i) => {
+    const n = c.k ? catN(c.k) : 0;
+    if (c.del) {
+      const opt = cats.filter(x => x.k && !x.del); if (!opt.some(x => x.k === c.to)) c.to = '';
+      return `<li class="cat del" data-i="${i}"><span class="catd"><b>${esc(c.l)}</b> wordt verwijderd</span><button class="btn sec" type="button" data-c="back">Terugzetten</button>${n ? `<label class="catto">${taken(n)} verplaatsen naar<select class="tdtag" data-c="to"><option value="">Kies een categorie</option>${opt.map(x => `<option value="${esc(x.k)}"${x.k === c.to ? ' selected' : ''}>${esc(x.l)}</option>`).join('')}</select></label>` : ''}</li>`;
+    }
+    return `<li class="cat" data-i="${i}"><input type="color" data-c="c" value="${esc(c.c)}" aria-label="Kleur van ${esc(c.l || 'nieuwe categorie')}"><input class="catl" type="text" data-c="l" maxlength="30" value="${esc(c.l)}" placeholder="Naam" aria-label="Naam van categorie"><span class="catn">${c.k ? taken(n) : 'nieuw'}</span><button class="ib" type="button" data-c="del" aria-label="${esc(c.l || 'Nieuwe categorie')} verwijderen">${I_X}</button></li>`;
+  }).join('');
+  catState();
+}
+async function saveCats() {
+  if (!isOwner() || catBusy) return;
+  const keep = cats.filter(c => !c.del), gone = cats.filter(c => c.del), names = keep.map(c => c.l.trim().toLowerCase());
+  if (!keep.length) return catMsg('Er moet minstens één categorie overblijven.', true);
+  if (names.some(n => !n)) return catMsg('Vul bij elke categorie een naam in.', true);
+  if (new Set(names).size < names.length) return catMsg('Twee categorieën hebben dezelfde naam.', true);
+  const wait = gone.find(c => catN(c.k) && !c.to);
+  if (wait) return catMsg(`Kies waar de taken van ${wait.l} naartoe gaan.`, true);
+  catBusy = true; catState(); catMsg('Opslaan…');
+  const used = new Set(cats.map(c => c.k).filter(Boolean)), out = {};
+  keep.forEach((c, i) => {
+    let k = c.k;
+    if (!k) { const b = c.l.trim().toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '') || 'soort'; k = b; for (let n = 2; used.has(k); n++) k = b + n; used.add(k) }
+    out[k] = {...(TAGS[k] || {}), l: c.l.trim(), c: c.c, o: i};
+  });
+  let bad = false;
+  for (const c of gone) { if (!c.to) continue; const {error} = await T().update({tag: c.to}).eq('tag', c.k); if (error) { bad = true; break } }
+  if (!bad) { const {error} = await sb.from('settings').upsert({key: 'tags', value: out}); bad = !!error }
+  catBusy = false;
+  if (bad) { catState(); later('tasks'); return catMsg('Opslaan lukte niet. Probeer het nog eens.', true) }
+  catDirty = false; await Promise.all([load('tasks'), load('settings')]); openCats(); render(); catMsg('Opgeslagen');
+}
+$('#catrows').addEventListener('input', e => {
+  const li = e.target.closest('.cat'), k = e.target.dataset.c; if (!li || !['c', 'l', 'to'].includes(k)) return;
+  cats[+li.dataset.i][k] = e.target.value; catDirty = true; catMsg('Nog niet opgeslagen'); catState();
+});
+$('#catrows').addEventListener('click', e => {
+  const b = e.target.closest('button[data-c]'); if (!b || catBusy) return;
+  const i = +b.closest('.cat').dataset.i, c = cats[i];
+  if (b.dataset.c === 'del') { if (c.k) c.del = true; else cats.splice(i, 1) } else c.del = false;
+  catDirty = true; catMsg('Nog niet opgeslagen'); renderCats();
+});
+$('#catadd').addEventListener('click', () => {
+  const pal = ['#5b7f2b', '#8a5a2b', '#3a5ba0', '#a8325e', '#4b6b6b', '#b08900'];
+  cats.push({k: '', l: '', c: pal.find(x => !cats.some(c => c.c === x)) || '#8a8a8a', del: false, to: ''});
+  catDirty = true; catMsg('Nog niet opgeslagen'); renderCats(); $('#catrows').lastElementChild.querySelector('.catl').focus();
+});
+$('#catreset').addEventListener('click', () => { catDirty = false; catMsg(''); openCats() });
+$('#catform').addEventListener('submit', e => { e.preventDefault(); saveCats() });
+$('#parade-admin-link').addEventListener('click', () => { if (isOwner()) { if (!catDirty) catMsg(''); openCats() } });
+$('#catlink').addEventListener('click', () => { $('#parade-admin-link').click(); $('#parade-admin-dialog').scrollTop = 0 });
 
 /* ---------- taakdetail: notities en foto's ---------- */
 function openTask(id) { openT = id; $('#td').hidden = false; renderTask(true); }

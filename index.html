@@ -219,6 +219,12 @@ form.madd select{min-height:46px;font-size:16px;padding:8px;border:1px solid var
 .mrow select{min-height:42px;font-size:16px;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);max-width:200px}
 .mlist{list-style:none;margin:8px 0 0;padding:0;border-top:1px solid var(--line)}
 .msg{padding:12px 0;border-bottom:1px solid var(--line)}
+.cats{padding:20px 22px;border-bottom:1px solid var(--line)}.cats h3{font-size:20px}.cats ul{list-style:none;margin:10px 0;padding:0}
+.cat{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.cat input[type=color]{width:46px;height:46px;flex:none;padding:3px;border:1px solid var(--line);border-radius:8px;background:var(--bg);cursor:pointer}
+.cat .catl{flex:1 1 120px;min-width:0;min-height:46px;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.catn{flex:none;font-size:14px;color:var(--mut);min-width:58px;text-align:right}.catd{flex:1 1 140px}.catto{flex:1 1 100%;font-size:14px;font-weight:700}
+.catf{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:14px}.catf .btn:disabled{opacity:.5;cursor:default}#catmsg.bad{color:var(--mag);font-weight:700}
 .dfoot{flex:none;padding:10px 20px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--card)}.dfoot .btn{width:100%}
 .tdt{font-size:24px;line-height:1.2;margin:4px 0 6px}
 .tdm{font-size:14px;color:var(--mut);margin:0 0 12px}
@@ -316,6 +322,7 @@ body:has(#td:not([hidden])) .toast{bottom:calc(84px + env(safe-area-inset-bottom
     <div class="sep"></div>
     <h3>Per soort werk</h3>
     <div class="rows" id="trows"></div>
+    <button class="btn sec" type="button" id="catlink" style="margin-top:10px" hidden>Categorieën beheren</button>
     <div id="pbox" hidden>
       <div class="sep"></div>
       <h3>Per persoon</h3>
@@ -336,7 +343,14 @@ body:has(#td:not([hidden])) .toast{bottom:calc(84px + env(safe-area-inset-bottom
   </aside>
 </main>
 <dialog id="parade-admin-dialog" aria-labelledby="parade-admin-title">
-  <div class="parade-admin-header"><h2 id="parade-admin-title">Admin · Optochten</h2><button class="btn sec" id="parade-admin-close" type="button" autofocus>Sluiten</button></div>
+  <div class="parade-admin-header"><h2 id="parade-admin-title">Admin</h2><button class="btn sec" id="parade-admin-close" type="button" autofocus>Sluiten</button></div>
+  <form class="cats" id="catform">
+    <h3>Categorieën</h3>
+    <p class="small">Dit zijn de soorten werk. Pas een naam of kleur aan, voeg er een toe of verwijder er een. Een nieuwe naam geldt meteen voor alle taken in die categorie.</p>
+    <ul id="catrows"></ul>
+    <button class="btn sec" type="button" id="catadd">+ Categorie toevoegen</button>
+    <div class="catf"><button class="btn" type="submit" id="catsave" disabled>Opslaan</button><button class="btn sec" type="button" id="catreset" hidden>Ongedaan maken</button><span id="catmsg" role="status"></span></div>
+  </form>
   <div id="parade-admin-content"></div>
 </dialog>
 </div>
@@ -372,6 +386,6 @@ body:has(#td:not([hidden])) .toast{bottom:calc(84px + env(safe-area-inset-bottom
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js" integrity="sha384-e9EFD6BGC90bkW9aDV5xbbBfzwN7G8YImHao2lfLVKV/hPB0E0go+H3I64h7oHtA" crossorigin="anonymous"></script>
 <script src="parades.js"></script>
-<script src="app.js?v=20261223a"></script>
+<script src="app.js?v=20261223b"></script>
 </body>
 </html>
