@@ -47,6 +47,8 @@ const area = f => f.box ? f.box[2] * f.box[3] : 0;
 const photosOf = t => { const r = isPend(t) ? rev[t.id] : null; return [...(t.photo ? [{path: t.photo, lab: 'Foto bij afvinken'}] : []), ...(r && r.photo ? [{path: r.photo, lab: 'Foto bij melding'}] : []), ...tph.filter(p => p.task_id === t.id)] };
 const noteKid = f => !!(PARENT[f.id] && byId[PARENT[f.id]] && byId[PARENT[f.id]].note);
 const cnt = a => [a.filter(t => t.done).length, a.length, a.filter(isPend).length];
+/* Iedereen kan een taak toegewezen krijgen, ook wie alleen mag kijken. */
+const byName = a => [...a].sort((x, y) => x.name.localeCompare(y.name, 'nl', {sensitivity: 'base'}));
 const byPerson = t => !pf || (pf === '-' ? !t.who : t.who === pf);
 const today = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()) };
 const deadline = () => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(META.deadline || ''); return m ? new Date(+m[1], m[2] - 1, +m[3]) : null };
@@ -252,7 +254,7 @@ function render() {
   if (sfs.dataset.h !== sfh && document.activeElement !== sfs) { sfs.innerHTML = sfh; sfs.dataset.h = sfh }
   sfs.value = stF; sfs.classList.toggle('on', !!stF);
   $('#hd').classList.toggle('on', hideDone); $('#hd').setAttribute('aria-pressed', hideDone);
-  const crew = members.filter(m => m.role !== 'viewer');
+  const crew = byName(members);
   if (pf && pf !== '-' && !crew.some(m => m.id === pf)) pf = '';
   const pfs = $('#pf'), opts = [['', 'iedereen'], ...(crew.length ? [['-', 'niemand toegewezen']] : []), ...crew.map(m => [m.id, m.name])];
   const html = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
@@ -278,7 +280,7 @@ function renderList(mine) {
   const vis = mine.filter(t => (!tagF || t.tag === tagF) && (!stF || stOf(t) === stF) && !(hideDone && t.done) && byPerson(t));
   if (!vis.length) { el.innerHTML = `<li class="empty">${stF ? `Geen taken met status “${stF === 'pend' ? 'te checken' : ST_L[stF].toLowerCase()}”.` : pf ? 'Geen taken voor deze persoon hier.' : mine.length && mine.every(t => t.done) ? 'Alles van deze figuur is klaar.' : 'Geen taken met dit filter.'}</li>`; return }
   const a = document.activeElement, fid = a && a.closest && a.closest('.task') ? a.closest('.task').dataset.id : null, fcl = a && typeof a.className === 'string' ? a.className.split(' ')[0] : '';
-  const own = canEdit(), mark = canMark(), chk2 = canChk(), crew = members.filter(m => m.role !== 'viewer');
+  const own = canEdit(), mark = canMark(), chk2 = canChk(), crew = byName(members);
   el.innerHTML = vis.map(t => {
     const g = tagOf(t.tag), fg = byId[t.fig], pd = isPend(t), r = pd ? rev[t.id] : null;
     const by = r ? (nameOf(r.member_id) || 'iemand') : '';
