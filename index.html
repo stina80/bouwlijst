@@ -128,7 +128,6 @@ ul.tasks{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
 .acts{display:flex;flex-wrap:wrap;gap:6px;width:100%;padding:0 0 12px 38px}
 .acts button{min-height:40px;padding:6px 14px;border-radius:9px;font-size:14px;font-weight:600}
 .acts .ok{border:0;background:var(--teal);color:#fff}.acts .no{border:1px solid var(--line);background:transparent}
-.ed{flex:1;min-height:46px;font-size:16px;padding:8px 10px;border:2px solid var(--gold);border-radius:8px;background:var(--bg)}
 .empty{padding:28px 0;color:var(--mut);text-align:center}
 form.add{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
 form.add input{flex:1 1 240px;min-height:48px;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
@@ -230,8 +229,8 @@ form.madd select{min-height:46px;font-size:16px;padding:8px;border:1px solid var
 .tdm{font-size:14px;color:var(--mut);margin:0 0 12px}
 .tda{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}
 .tdh{font-size:18px;margin:18px 0 8px}
-.tdsel{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0 0}.tdsel label,.edf label{display:block;font-size:14px;font-weight:700}
-.edf{flex:1 1 100%;display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:10px 0}.edf .ed,.edf .eda{grid-column:1/-1;width:100%}.eda{display:flex;gap:8px}
+.tdsel{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0 0}.tdsel label{display:block;font-size:14px;font-weight:700}
+.tdsel .wide{grid-column:1/-1}.tdl{display:block;font-size:14px;font-weight:700;margin-bottom:2px}.dbody .tdtext{min-height:64px;font-size:18px;font-weight:600;resize:none;margin-bottom:8px;field-sizing:content}.tddel{margin-top:24px;padding-top:16px;border-top:1px solid var(--line)}.tddel .btn{color:var(--mag)}
 .tdtag{width:100%;min-height:46px;font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--mut);border-radius:8px;background:var(--bg);color:inherit}
 .dbody textarea{width:100%;min-height:96px;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);resize:vertical;font-family:inherit}
 .tdnote{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:10px 12px;background:var(--bg);border-radius:10px}
@@ -386,6 +385,6 @@ body:has(#td:not([hidden])) .toast{bottom:calc(84px + env(safe-area-inset-bottom
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js" integrity="sha384-e9EFD6BGC90bkW9aDV5xbbBfzwN7G8YImHao2lfLVKV/hPB0E0go+H3I64h7oHtA" crossorigin="anonymous"></script>
 <script src="parades.js"></script>
-<script src="app.js?v=20270101a"></script>
+<script src="app.js?v=20270101b"></script>
 </body>
 </html>
