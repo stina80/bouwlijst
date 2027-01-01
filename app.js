@@ -9,6 +9,7 @@ const num = x => x.toLocaleString('nl-NL', {maximumFractionDigits: 1});
 const RM = matchMedia('(prefers-reduced-motion:reduce)');
 const BUCKET = 'bouwlijst';
 const I_ED = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+const I_AL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20L12 3ZM12 10v4M12 17.2v.1"/></svg>';
 const I_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
 const I_NOTE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14v12l-6 6H5z"/><path d="M13 21v-6h6M8 8h8M8 12h5"/></svg>';
 const I_HALF = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M12 4.5a7.5 7.5 0 0 1 0 15z" fill="currentColor"/></svg>';
@@ -38,6 +39,7 @@ const isPend = t => !t.done && Object.hasOwn(rev, t.id);
 const stOf = t => t.done ? 'done' : isPend(t) ? 'pend' : t.started_at ? 'bezig' : 'todo';
 const ST_L = {todo: 'Te doen', bezig: 'Bezig', pend: 'Wacht op check', done: 'Klaar'};
 const myReport = t => isPend(t) && me && rev[t.id].member_id === me.id;
+const isUrg = t => !!t.urgent && !t.done;
 const canTodo = t => canEdit() || (!t.done && canMark() && (!isPend(t) || myReport(t)) && (!t.started_by || t.started_by === me.id));
 const canCheck = t => isPend(t) && canChk() && !myReport(t);
 let KIDS = {}, PARENT = {};
@@ -232,6 +234,9 @@ function render() {
   tasks.sort((a, b) => (a.sort || 0) - (b.sort || 0));
   const [td, tn, tp] = cnt(tasks);
   $('#tot').textContent = tn ? `${td}/${tn}` : '–'; setBar($('#totbar').parentNode, td, tp, tn);
+  const ur = tasks.filter(isUrg), al = $('#alarm'); al.hidden = !ur.length;
+  if (ur.length) { al.dataset.one = ur.length === 1 ? ur[0].id : ''; al.innerHTML = `${I_AL}<span><b>${ur.length === 1 ? 'Alarm' : ur.length + '× alarm'}:</b> ${esc(ur.slice(0, 2).map(t => t.text + (byId[t.fig] ? ` (${byId[t.fig].name})` : '')).join(' · '))}${ur.length > 2 ? ` · en nog ${ur.length - 2}` : ''}</span>` }
+  document.querySelectorAll('.pin,.note,.chip').forEach(x => x.classList.toggle('urg', x.dataset.id !== 'alles' && list(x.dataset.id).some(isUrg)));
   $('#pend').hidden = !tp; $('#pendn').textContent = tp; $('#days').textContent = daysLeft();
   const f = byId[sel] || ALL, dim = $('#dim');
   document.querySelectorAll('.hs').forEach(p => p.classList.toggle('on', p.dataset.id === sel));
@@ -251,7 +256,7 @@ function render() {
   $('#ppct').textContent = n ? pct(d, n) + '%' : ''; setBar($('#pbar').parentNode, d, p, n);
   document.querySelectorAll('#tools .tg').forEach(b => { const k = b.dataset.tag; b.classList.toggle('on', k === tagF); b.hidden = k && k !== tagF && !mine.some(t => t.tag === k) });
   const sfs = $('#sf'), sc = k => mine.filter(t => stOf(t) === k).length;
-  const sfh = `<option value="">alles</option>` + ['todo', 'bezig', 'pend', 'done'].map(k => `<option value="${k}">${k === 'pend' ? 'Te checken' : ST_L[k]} (${sc(k)})</option>`).join('');
+  const sfh = `<option value="">alles</option>` + ['todo', 'bezig', 'pend', 'done'].map(k => `<option value="${k}">${k === 'pend' ? 'Te checken' : ST_L[k]} (${sc(k)})</option>`).join('') + (mine.some(isUrg) || stF === 'urg' ? `<option value="urg">Alarm (${mine.filter(isUrg).length})</option>` : '');
   if (sfs.dataset.h !== sfh && document.activeElement !== sfs) { sfs.innerHTML = sfh; sfs.dataset.h = sfh }
   sfs.value = stF; sfs.classList.toggle('on', !!stF);
   $('#hd').classList.toggle('on', hideDone); $('#hd').setAttribute('aria-pressed', hideDone);
@@ -277,8 +282,8 @@ function render() {
 function renderList(mine) {
   const el = $('#list');
   if (!tasks.length) { el.innerHTML = '<li class="empty">De lijst is nog leeg.</li>'; return }
-  const vis = mine.filter(t => (!tagF || t.tag === tagF) && (!stF || stOf(t) === stF) && !(hideDone && t.done) && byPerson(t));
-  if (!vis.length) { el.innerHTML = `<li class="empty">${stF ? `Geen taken met status “${stF === 'pend' ? 'te checken' : ST_L[stF].toLowerCase()}”.` : pf ? 'Geen taken voor deze persoon hier.' : mine.length && mine.every(t => t.done) ? 'Alles van deze figuur is klaar.' : 'Geen taken met dit filter.'}</li>`; return }
+  const vis = mine.filter(t => (!tagF || t.tag === tagF) && (!stF || (stF === 'urg' ? isUrg(t) : stOf(t) === stF)) && !(hideDone && t.done) && byPerson(t)).sort((a, b) => isUrg(b) - isUrg(a));
+  if (!vis.length) { el.innerHTML = `<li class="empty">${stF === 'urg' ? 'Geen taken met alarm.' : stF ? `Geen taken met status “${stF === 'pend' ? 'te checken' : ST_L[stF].toLowerCase()}”.` : pf ? 'Geen taken voor deze persoon hier.' : mine.length && mine.every(t => t.done) ? 'Alles van deze figuur is klaar.' : 'Geen taken met dit filter.'}</li>`; return }
   const a = document.activeElement, fid = a && a.closest && a.closest('.task') ? a.closest('.task').dataset.id : null, fcl = a && typeof a.className === 'string' ? a.className.split(' ')[0] : '';
   const own = canEdit(), mark = canMark(), chk2 = canChk(), crew = byName(members);
   el.innerHTML = vis.map(t => {
@@ -297,7 +302,7 @@ function renderList(mine) {
       + (mark && !t.done && (!pd || mine2) ? `<button class="ib cam" type="button" aria-label="Foto toevoegen">${I_CAM}</button>` : '')
       + (own ? `<button class="ib e" type="button" aria-label="Bewerk taak">${I_ED}</button><button class="ib x" type="button" aria-label="Verwijder taak">${I_X}</button>` : '');
     const np = photosOf(t).length, ind = (np ? ` · <span class="ic">${I_CAM}${np}</span>` : '') + (t.notes ? ` · <span class="ic">${I_NOTE}</span>` : '');
-    return `<li class="task${t.done ? ' done' : ''}${pd ? ' pend' : ''}" data-id="${esc(t.id)}">${sbtn}<button class="tb" type="button" aria-label="Details van ${esc(t.text)}"><span class="tx">${esc(t.text)}</span><span class="meta"><i class="dot" style="background:${esc(g.c)}"></i> ${esc(g.l)}${(sel === 'alles' || (KIDS[sel] && t.fig !== sel)) && fg ? ' · ' + esc(fg.name) : ''}${whoMeta}${bz}${ind}${wait}</span></button>${tail ? `<span class="tail">${tail}</span>` : ''}${pd && chk2 && !mine2 ? '<span class="acts"><button class="ok" type="button">Good to go</button><button class="no" type="button">Nog niet</button></span>' : ''}</li>`;
+    return `<li class="task${t.done ? ' done' : ''}${pd ? ' pend' : ''}${isUrg(t) ? ' urg' : ''}" data-id="${esc(t.id)}">${sbtn}<button class="tb" type="button" aria-label="Details van ${esc(t.text)}">${isUrg(t) ? `<span class="urgb">${I_AL}Dringend</span>` : ''}<span class="tx">${esc(t.text)}</span><span class="meta"><i class="dot" style="background:${esc(g.c)}"></i> ${esc(g.l)}${(sel === 'alles' || (KIDS[sel] && t.fig !== sel)) && fg ? ' · ' + esc(fg.name) : ''}${whoMeta}${bz}${ind}${wait}</span></button>${tail ? `<span class="tail">${tail}</span>` : ''}${pd && chk2 && !mine2 ? '<span class="acts"><button class="ok" type="button">Good to go</button><button class="no" type="button">Nog niet</button></span>' : ''}</li>`;
   }).join('');
   if (fid) { const li = [...el.children].find(x => x.dataset.id === fid); const tg = li && ((fcl && li.querySelector('.' + fcl)) || li.querySelector('input')); if (tg) tg.focus() }
 }
@@ -447,10 +452,11 @@ const ops = {
     if (!o.text) { render(); renderTask(true) } return false;
   },
   async notes(t, v) { const ok = await run(T().update({notes: v || null}).eq('id', t.id), 'Notities opgeslagen'); if (ok) { t.notes = v || null; later('tasks') } return ok },
+  async urgent(t, on) { const ok = await run(T().update({urgent: on}).eq('id', t.id), on ? 'Alarm staat aan' : 'Alarm staat uit'); if (ok) { t.urgent = on; later('tasks'); render(); renderTask(true) } return ok },
   async who(t, w) { const ok = await run(T().update({who: w || null}).eq('id', t.id), w ? 'Toegewezen aan ' + (nameOf(w) || 'iemand') : 'Niemand toegewezen'); if (ok) { t.who = w || null; later('tasks') } else { render(); renderTask(true) } return ok },
   async del(t) {
     const copy = {...t};
-    if (await run(T().delete().eq('id', t.id))) { later('tasks'); later('reviews'); toast('Taak verwijderd', async () => { const {id, fig, tag, text, done, done_at, who, photo, sort, notes, done_by, checked_by} = copy; if (await run(T().insert({id, fig, tag, text, done, done_at, who, photo, sort, notes, done_by, checked_by}))) later('tasks') }) }
+    if (await run(T().delete().eq('id', t.id))) { later('tasks'); later('reviews'); toast('Taak verwijderd', async () => { const {id, fig, tag, text, done, done_at, who, photo, sort, notes, done_by, checked_by, urgent} = copy; if (await run(T().insert({id, fig, tag, text, done, done_at, who, photo, sort, notes, done_by, checked_by, urgent}))) later('tasks') }) }
   }
 };
 
@@ -576,6 +582,7 @@ function renderTask(first) {
   const canDel = p => p.id && (canEdit() || (me && p.by === me.id));
   $('#tdb').innerHTML = `${own ? `<label class="tdl" id="tdt" for="tdtext">Taak</label><textarea id="tdtext" class="tdtext" maxlength="200" rows="2"></textarea>` : `<h2 class="tdt" id="tdt">${esc(t.text)}</h2>`}
     <p class="tdm"><span class="stp s-${stOf(t)}">${ST_L[stOf(t)]}</span>${own ? '' : ` <i class="dot" style="background:${esc(g.c)}"></i> ${esc(g.l)}${t.who && nameOf(t.who) ? ` · <b>${esc(nameOf(t.who))}</b>` : ''}`}${stateText(t) ? ' · ' + esc(stateText(t)) : ''}</p>
+    ${t.done ? '' : own ? `<button class="alb${t.urgent ? ' on' : ''}" type="button" data-a="urg" aria-pressed="${!!t.urgent}">${I_AL}<span>${t.urgent ? 'Alarm staat aan · tik om uit te zetten' : 'Alarm: dit is super dringend'}</span></button>` : t.urgent ? `<p class="alb on">${I_AL}<span>Alarm: super dringend</span></p>` : ''}
     ${act || back ? `<div class="tda">${act}${back}</div>` : ''}
     ${own ? `<div class="tdsel"><label class="wide">Wie doet het<select id="tdwho" class="tdtag"><option value="">Niemand toegewezen</option>${members.map(m => `<option value="${esc(m.id)}"${m.id === t.who ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label><label>Soort werk<select id="tdtag" class="tdtag">${tagOpts(t)}</select></label><label>Figuur<select id="tdmove" class="tdtag">${figOpts(t)}</select></label></div>` : ''}
     <h3 class="tdh">Notities</h3>
@@ -624,6 +631,7 @@ $('#td').addEventListener('click', async e => {
   if (k === 'mark' && canMark() && (!isPend(t) || myReport(t))) ops.mark(t);
   else if (k === 'start' && canMark()) ops.start(t);
   else if (k === 'todo' && canTodo(t)) ops.todo(t);
+  else if (k === 'urg' && canEdit()) ops.urgent(t, !t.urgent);
   else if (k === 'del' && canEdit()) showLb({title: 'Taak verwijderen?', text: t.text, buttons: [{label: 'Ja, verwijderen', fn: () => { hideLb(); closeTask(); ops.del(t) }}]});
   else if (k === 'ok') ops.check(t);
   else if (k === 'no' && canCheck(t)) ops.reject(t);
@@ -734,6 +742,7 @@ $('#pins').addEventListener('click', e => { const p = e.target.closest('.pin, .n
 $('#chips').addEventListener('click', e => { const c = e.target.closest('.chip'); if (c) select(c.dataset.id) });
 $('#frows').addEventListener('click', e => { const r = e.target.closest('.row'); if (r) select(r.dataset.id, {scroll: true}) });
 $('#trows').addEventListener('click', e => { const r = e.target.closest('.row'); if (r) select('alles', {tag: r.dataset.tag, st: '', scroll: true}) });
+$('#alarm').addEventListener('click', e => { const id = e.currentTarget.dataset.one; if (id && find(id)) { openTask(id); return } setPf(''); select('alles', {tag: '', st: 'urg', scroll: true}) });
 $('#pend').addEventListener('click', () => select('alles', {tag: '', st: 'pend', scroll: true}));
 $('#parade-link').addEventListener('click', () => select('optochten', {scroll: true}));
 document.addEventListener('visibilitychange', () => { if (!document.hidden && loaded) window.BouwParades.refresh() });
