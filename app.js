@@ -38,6 +38,7 @@ const isPend = t => !t.done && Object.hasOwn(rev, t.id);
 const stOf = t => t.done ? 'done' : isPend(t) ? 'pend' : t.started_at ? 'bezig' : 'todo';
 const ST_L = {todo: 'Te doen', bezig: 'Bezig', pend: 'Wacht op check', done: 'Klaar'};
 const myReport = t => isPend(t) && me && rev[t.id].member_id === me.id;
+const canTodo = t => canEdit() || (!t.done && canMark() && (!isPend(t) || myReport(t)) && (!t.started_by || t.started_by === me.id));
 const canCheck = t => isPend(t) && canChk() && !myReport(t);
 let KIDS = {}, PARENT = {};
 const list = id => id === 'alles' ? tasks : KIDS[id] ? tasks.filter(t => t.fig === id || KIDS[id].includes(t.fig)) : tasks.filter(t => t.fig === id);
@@ -285,7 +286,7 @@ function renderList(mine) {
     const g = tagOf(t.tag), fg = byId[t.fig], pd = isPend(t), r = pd ? rev[t.id] : null;
     const by = r ? (nameOf(r.member_id) || 'iemand') : '';
     const mine2 = pd && me && r.member_id === me.id, so = stOf(t);
-    const act = so === 'todo' ? (mark ? 'beginnen (bezig)' : '') : so === 'bezig' ? (mark ? 'klaar te melden' : '') : so === 'pend' ? (mine2 ? 'je melding in te trekken' : '') : (own ? 'weer open te zetten' : '');
+    const act = so === 'todo' ? (mark ? 'beginnen (bezig)' : '') : so === 'bezig' ? (mark ? 'klaar te melden' : '') : so === 'pend' ? (mine2 ? (canTodo(t) ? 'terug te gaan naar te doen' : 'je melding in te trekken') : '') : (own ? 'weer open te zetten' : '');
     const sbtn = `<button class="sb s-${so}" type="button"${act ? '' : ' disabled'} aria-label="Status: ${ST_L[so]}${act ? '. Tik om ' + act : ''}" title="${ST_L[so]}${act ? ' · tik om ' + act : ''}">${so === 'bezig' ? I_HALF : so === 'todo' ? '' : I_CHK}</button>`;
     const bz = so === 'bezig' ? ` · <span class="bz">Bezig${t.started_by && nameOf(t.started_by) ? ': ' + esc(nameOf(t.started_by)) : ''}</span>` : '';
     const ph = (photosOf(t)[0] || {}).path || '';
@@ -392,9 +393,9 @@ const figOpts = t => (byId[t.fig] ? '' : '<option value="" selected disabled>Kie
 const find = id => tasks.find(t => t.id === id);
 function step(t) {
   const so = stOf(t);
-  if (so === 'todo' && canMark()) ops.start(t, true);
+  if (so === 'todo' && canMark()) ops.start(t);
   else if (so === 'bezig' && canMark()) ops.mark(t);
-  else if (so === 'pend' && myReport(t)) ops.mark(t);
+  else if (so === 'pend' && myReport(t)) (canTodo(t) ? ops.todo(t) : ops.mark(t));
   else if (so === 'done' && canEdit()) ops.reopen(t);
 }
 async function run(q, okMsg) {
@@ -405,12 +406,37 @@ async function run(q, okMsg) {
 }
 const T = () => sb.from('tasks'), R = () => sb.from('reviews');
 const ops = {
-  async mark(t) { const ok = Object.hasOwn(rev, t.id) ? await run(R().delete().eq('task_id', t.id)) : await run(R().insert({task_id: t.id})); if (ok) later('reviews'); else render() },
+  async mark(t) {
+    const was = Object.hasOwn(rev, t.id), ok = was ? await run(R().delete().eq('task_id', t.id), 'Melding ingetrokken') : await run(R().insert({task_id: t.id}));
+    if (!ok) { render(); return }
+    later('reviews');
+    if (!was) toast('Status: wacht op check', async () => { if (await run(R().delete().eq('task_id', t.id))) later('reviews') });
+  },
   async check(t) {
     if (!canCheck(t)) { toast(myReport(t) ? 'Je eigen melding moet door iemand anders gecheckt worden.' : 'Deze taak is nog niet klaar gemeld.'); render(); return }
     if (await run(sb.rpc('check_task', {p_task: t.id}))) { later('tasks'); later('reviews'); toast('Good to go!', () => ops.uncheck(t)) } else render();
   },
-  async start(t, on) { if (await run(sb.rpc('set_started', {p_task: t.id, p_on: on}), on ? 'Status: bezig' : 'Status: te doen')) later('tasks'); else render() },
+  async start(t) {
+    const who = t.who;
+    if (!await run(sb.rpc('set_started', {p_task: t.id, p_on: true}))) { render(); return }
+    later('tasks');
+    toast('Status: bezig', async () => {
+      if (!await run(sb.rpc('set_started', {p_task: t.id, p_on: false}))) return;
+      if (!who && canEdit()) await run(T().update({who: null}).eq('id', t.id));
+      later('tasks');
+    });
+  },
+  /* vanuit elke status terug naar te doen */
+  async todo(t) {
+    const r = isPend(t) ? rev[t.id] : null; let ok = true;
+    if (r) {
+      if (r.photo && !tph.some(p => p.task_id === t.id && p.path === r.photo) && canMark()) { ok = await run(sb.from('task_photos').insert({task_id: t.id, path: r.photo})); if (ok) later('task_photos') }
+      if (ok) ok = await run(R().delete().eq('task_id', t.id));
+      if (ok) later('reviews');
+    }
+    if (ok && (t.done || t.started_at)) ok = canEdit() ? await run(T().update({done: false, done_at: null, done_by: null, checked_by: null, started_at: null, started_by: null}).eq('id', t.id)) : await run(sb.rpc('set_started', {p_task: t.id, p_on: false}));
+    if (ok) { later('tasks'); toast('Status: te doen') } else render();
+  },
   async uncheck(t) { if (await run(sb.rpc('uncheck_task', {p_task: t.id}))) { later('tasks'); later('reviews') } else render() },
   async reopen(t) { if (await run(T().update({done: false, done_at: null, done_by: null, checked_by: null}).eq('id', t.id))) later('tasks'); else render() },
   async reject(t) { if (await run(R().delete().eq('task_id', t.id))) later('reviews') },
@@ -546,11 +572,12 @@ function renderTask(first) {
   const so = stOf(t), act = so === 'done' ? (own ? '<button class="btn sec" type="button" data-a="reopen">Weer openzetten</button>' : '')
     : so === 'pend' ? (canCheck(t) ? '<button class="btn" type="button" data-a="ok">Good to go</button><button class="btn sec" type="button" data-a="no">Nog niet</button>' : myReport(t) ? '<button class="btn sec" type="button" data-a="mark">Melding intrekken</button>' : '')
     : !canMark() ? '' : so === 'todo' ? '<button class="btn" type="button" data-a="start">Ik begin eraan</button><button class="btn sec" type="button" data-a="mark">Al klaar</button>'
-    : '<button class="btn" type="button" data-a="mark">Klaar, ik heb het gedaan</button><button class="btn sec" type="button" data-a="stop">Terug naar te doen</button>';
+    : '<button class="btn" type="button" data-a="mark">Klaar, ik heb het gedaan</button>';
+  const back = so !== 'todo' && canTodo(t) ? '<button class="btn sec" type="button" data-a="todo">Terug naar te doen</button>' : '';
   const canDel = p => p.id && (canEdit() || (me && p.by === me.id));
   $('#tdb').innerHTML = `<h2 class="tdt" id="tdt">${esc(t.text)}</h2>
     <p class="tdm"><span class="stp s-${stOf(t)}">${ST_L[stOf(t)]}</span> <i class="dot" style="background:${esc(g.c)}"></i> ${esc(g.l)}${t.who && nameOf(t.who) ? ' · <b>' + esc(nameOf(t.who)) + '</b>' : ''}${stateText(t) ? ' · ' + esc(stateText(t)) : ''}</p>
-    ${act ? `<div class="tda">${act}</div>` : ''}
+    ${act || back ? `<div class="tda">${act}${back}</div>` : ''}
     ${own ? `<div class="tdsel"><label>Soort werk<select id="tdtag" class="tdtag">${tagOpts(t)}</select></label><label>Figuur<select id="tdmove" class="tdtag">${figOpts(t)}</select></label></div>` : ''}
     <h3 class="tdh">Notities</h3>
     ${own ? `<textarea id="tdn" maxlength="2000" rows="4" placeholder="Waar ligt het, hoe moet het, waar moet je op letten…" aria-label="Notities"></textarea>` : t.notes ? `<p class="tdnote">${esc(t.notes)}</p>` : '<p class="small">Nog geen notities.</p>'}
@@ -592,8 +619,8 @@ $('#td').addEventListener('click', async e => {
   const a = e.target.closest('[data-a]'); if (!a) return;
   const k = a.dataset.a;
   if (k === 'mark' && canMark() && (!isPend(t) || myReport(t))) ops.mark(t);
-  else if (k === 'start' && canMark()) ops.start(t, true);
-  else if (k === 'stop' && canMark()) ops.start(t, false);
+  else if (k === 'start' && canMark()) ops.start(t);
+  else if (k === 'todo' && canTodo(t)) ops.todo(t);
   else if (k === 'ok') ops.check(t);
   else if (k === 'no' && canCheck(t)) ops.reject(t);
   else if (k === 'reopen' && canEdit()) ops.reopen(t);
